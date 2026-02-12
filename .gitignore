@@ -7,3 +7,11 @@ __pycache__/
 *.swp
 *.swo
 .env
+
+# Agent system (local only, not part of the NEA submission)
+.claude/
+scripts/
+outputs
+
+# Pipeline working files (internal agent communication)
+coursework/pipeline/
