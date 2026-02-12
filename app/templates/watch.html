@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}Watching: {{ video['title'] }}{% endblock %}
+
+{% block content %}
+<div class="container watch-container">
+    <div class="watch-header">
+        <h1>{{ video['title'] }}</h1>
+        <span class="question-counter">Question <span id="questions-answered">0</span> of {{ question_count }}</span>
+    </div>
+
+    <div class="video-wrapper">
+        <div id="player"></div>
+
+        <!-- Question overlay -- appears on top of the dimmed video -->
+        <div id="question-overlay" class="overlay" style="display: none;">
+            <div class="overlay-content">
+                <!-- Question state -->
+                <div id="question-panel">
+                    <p class="question-text" id="question-text"></p>
+
+                    <!-- Short answer input -->
+                    <div id="short-answer-input" style="display: none;">
+                        <input type="text" id="answer-input" placeholder="Type your answer..."
+                               maxlength="500" autocomplete="off">
+                    </div>
+
+                    <!-- MCQ options -->
+                    <div id="mcq-input" style="display: none;">
+                    </div>
+
+                    <button id="submit-answer-btn" class="btn btn-primary">Submit Answer</button>
+                </div>
+
+                <!-- Feedback state -->
+                <div id="feedback-panel" style="display: none;">
+                    <div id="feedback-indicator"></div>
+                    <p id="feedback-your-answer"></p>
+                    <p id="feedback-correct-answer" style="display: none;"></p>
+                    <p id="feedback-text"></p>
+                    <button id="continue-btn" class="btn btn-primary">Continue Watching</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Checkpoint timeline -->
+    <div class="checkpoint-timeline" id="checkpoint-timeline">
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<!-- Pass data from Flask to JavaScript -->
+<script>
+    var VIDEO_ID = "{{ video['youtube_id'] }}";
+    var SESSION_ID = {{ session_id }};
+    var API_CHECKPOINTS_URL = "{{ url_for('get_checkpoints', video_id=video['video_id']) }}";
+    var API_SUBMIT_URL = "{{ url_for('submit_answer') }}";
+    var API_COMPLETE_URL = "{{ url_for('complete_session') }}";
+    var SUMMARY_URL = "{{ url_for('summary', session_id=session_id) }}";
+</script>
+<script src="{{ url_for('static', filename='js/player.js') }}"></script>
+{% endblock %}
