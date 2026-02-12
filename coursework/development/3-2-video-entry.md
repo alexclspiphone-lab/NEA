@@ -63,7 +63,7 @@ My first version of this only had the first pattern -- `youtube.com/watch?v=`. I
 
 The regex itself works like this: `[\w-]{11}` matches exactly 11 characters that are word characters (letters, digits, underscore) or hyphens -- which is exactly what YouTube video IDs look like. The `(?:...)` bit is a non-capturing group, meaning it matches that text but I don't need to extract it -- I only extract the 11-character ID part using the parentheses around `[\w-]{11}`. If none of the three patterns match, it returns `None`, and the route will show an error.
 
-This is basically string manipulation and pattern matching -- going through the URL to find and extract the video ID. I could have done it without regex by splitting the URL on `?v=` or `/` and grabbing the right piece, but regex felt cleaner once I got the pattern right.
+This is basically string manipulation and pattern matching -- one of the Group A techniques we covered in class -- going through the URL to find and extract the video ID. I could have done it without regex by splitting the URL on `?v=` or `/` and grabbing the right piece, but regex felt cleaner once I got the pattern right.
 
 ### Fetching the Video Title with yt-dlp
 
@@ -89,6 +89,8 @@ def get_video_title(youtube_id):
 ```
 
 The `skip_download: True` and `download=False` are both needed -- without them, yt-dlp actually tries to download the video file, which is obviously not what I want. The `quiet` and `no_warnings` options stop it from printing a load of progress bars to the console.
+
+I should mention -- yt-dlp is just a utility I'm using to grab the video title and channel name. All the actual core logic of the system (checkpoint synchronisation, answer evaluation, session tracking) is my own code. This is purely a convenience thing so the home page shows proper titles instead of raw YouTube IDs.
 
 The important bit here is the `try/except`. My first version didn't have this, and the app crashed completely when I tested with a private video. yt-dlp threw an exception because it couldn't access the video metadata, and since nothing caught it, Flask returned a 500 Internal Server Error. Not great. Wrapping it in `try/except` means if yt-dlp fails for any reason -- network issues, private video, video taken down -- the function just returns `None, None` and the route can fall back to placeholder values. I'll show where that fallback happens in the route code below.
 
@@ -144,7 +146,7 @@ def home():
 
 There's quite a lot going on here, so I'll walk through the decisions.
 
-The validation happens in layers. First, check if the URL is empty. Then, try to extract a YouTube ID -- if `extract_youtube_id` returns `None`, it's not a valid YouTube URL. These are the two checks from my validation rules in 2.5. If either fails, the `error` variable gets set and the page re-renders with the error message shown.
+There are a few checks before anything actually gets saved. First, check if the URL is empty. Then, try to extract a YouTube ID -- if `extract_youtube_id` returns `None`, it's not a valid YouTube URL. These are the two checks from my validation rules in 2.5. If either fails, the `error` variable gets set and the page re-renders with the error message shown.
 
 The duplicate check was something I hadn't originally thought about. If someone pastes the same YouTube URL twice, the `UNIQUE` constraint on `youtube_id` in the `videos` table (from 2.2) would cause an SQL error. Instead of letting that happen, I check first -- if the video already exists, I just redirect to its question creation page. No error message, no duplicate row, the student just ends up where they need to be.
 

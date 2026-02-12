@@ -250,7 +250,7 @@ elif correct_answer not in option_list:
     error = 'The correct answer must be one of the MCQ options.'
 ```
 
-Now `correct_answer not in option_list` checks whether the answer exactly matches one of the items in the list, not whether it appears as a substring. The list comprehension also strips whitespace from each option and filters out empty strings, so `"Option A, Option B, , Option C"` doesn't create a blank option in the middle. This is string manipulation that maps to the OCR spec -- splitting a string on a delimiter and processing each piece.
+Now `correct_answer not in option_list` checks whether the answer exactly matches one of the items in the list, not whether it appears as a substring. The list comprehension also strips whitespace from each option and filters out empty strings, so `"Option A, Option B, , Option C"` doesn't create a blank option in the middle. This is basically the string-splitting stuff we covered in class -- breaking a string apart on a delimiter and doing something with each piece, one of the Group A techniques from the spec.
 
 **3. Timestamp formatting in Jinja2**
 
