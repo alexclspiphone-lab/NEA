@@ -550,8 +550,92 @@ def summary(session_id):
 
 @app.route('/progress')
 def progress():
-    """Progress tracking dashboard across all sessions."""
-    return 'Progress tracking page'
+    """
+    Progress tracking dashboard across all sessions.
+    GET: fetch all completed sessions grouped by video, render the progress page
+    Shows weakest videos first so students can see what needs work
+    """
+    # Build the progress data using the algorithm from Design 2.3
+    progress_data = get_progress_data()
+
+    # Pass to the template
+    return render_template('progress.html', progress_data=progress_data)
+
+
+def get_progress_data():
+    """
+    Get progress data for all videos with completed sessions.
+    From Design 2.3 -- groups sessions by video, tracks best and latest scores,
+    and sorts weakest-first so videos that need work appear at the top.
+
+    Returns a sorted list of dictionaries, each containing:
+    - title, video_id, youtube_id
+    - attempts (count of completed sessions)
+    - best_score, best_total, best_percentage
+    - latest_score, latest_total, latest_percentage
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Query from Design 2.2 -- gets all completed sessions with video details
+    # ORDER BY start_time DESC means the first session we see for each video is the latest
+    cursor.execute('''
+        SELECT s.score, s.total_questions, s.start_time,
+               v.title, v.video_id, v.youtube_id
+        FROM sessions s
+        JOIN videos v ON s.video_id = v.video_id
+        WHERE s.completed = 1
+        ORDER BY s.start_time DESC
+    ''')
+
+    sessions = cursor.fetchall()
+    conn.close()
+
+    # Use a dictionary keyed by video_id to accumulate sessions
+    video_progress = {}
+
+    # Loop through each completed session
+    for session in sessions:
+        video_id = session['video_id']
+
+        # If we haven't seen this video yet, create an entry for it
+        if video_id not in video_progress:
+            video_progress[video_id] = {
+                'title': session['title'],
+                'video_id': video_id,
+                'youtube_id': session['youtube_id'],
+                'attempts': 0,
+                'best_score': 0,
+                'best_total': 0,
+                'best_percentage': 0,
+                'latest_score': 0,
+                'latest_total': 0,
+                'latest_percentage': 0
+            }
+
+        # Increment the attempts counter
+        video_progress[video_id]['attempts'] += 1
+
+        # Calculate percentage for this session
+        percentage = round((session['score'] / session['total_questions']) * 100)
+
+        # First one we see is the latest (because query is ordered by start_time DESC)
+        if video_progress[video_id]['attempts'] == 1:
+            video_progress[video_id]['latest_score'] = session['score']
+            video_progress[video_id]['latest_total'] = session['total_questions']
+            video_progress[video_id]['latest_percentage'] = percentage
+
+        # Track the best score (highest percentage)
+        if percentage > video_progress[video_id]['best_percentage']:
+            video_progress[video_id]['best_score'] = session['score']
+            video_progress[video_id]['best_total'] = session['total_questions']
+            video_progress[video_id]['best_percentage'] = percentage
+
+    # Convert dictionary to list and sort by best_percentage ascending (weakest first)
+    # This is the key UX decision from Design 2.3 -- videos that need work show up at the top
+    progress_list = sorted(video_progress.values(), key=lambda x: x['best_percentage'])
+
+    return progress_list
 
 
 # --- App runner ---
