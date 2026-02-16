@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+
+{% block title %}Home - Video Learning Tool{% endblock %}
+
+{% block content %}
+<h1>Video Learning Tool</h1>
+
+<!-- URL submission form -- the main action on this page -->
+<section>
+    <p>Paste a YouTube video URL to start an active revision session</p>
+
+    <form method="POST" action="{{ url_for('home') }}">
+        <label for="video_url">YouTube URL:</label>
+        <input type="text"
+               id="video_url"
+               name="video_url"
+               placeholder="https://youtube.com/watch?v=..."
+               required>
+        <button type="submit">Go</button>
+    </form>
+
+    <!-- Show error message if URL validation failed -->
+    {% if error %}
+    <p style="color: red;">{{ error }}</p>
+    {% endif %}
+</section>
+
+<!-- List of previously added videos -->
+<section>
+    <h2>Your Videos</h2>
+
+    {% if videos %}
+        <!-- Loop through each video and show its details -->
+        {% for video in videos %}
+        <div>
+            <h3>{{ video.title }}</h3>
+            <p>by {{ video.channel_name }}</p>
+
+            <!-- Show score if they've attempted it, otherwise "Not attempted" -->
+            {% if video.best_score is not none %}
+            <p>Best score: {{ video.best_score }}/{{ video.total_questions }} ({{ (video.best_score / video.total_questions * 100)|round|int }}%)</p>
+            {% else %}
+            <p>Not attempted</p>
+            {% endif %}
+
+            <!-- Links to watch or add questions -->
+            <a href="{{ url_for('watch', video_id=video.video_id) }}">Watch</a>
+            <a href="{{ url_for('create', video_id=video.video_id) }}">Add Questions</a>
+        </div>
+        <hr>
+        {% endfor %}
+    {% else %}
+        <p>No videos added yet. Paste a YouTube URL above to get started.</p>
+    {% endif %}
+</section>
+{% endblock %}
