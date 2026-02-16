@@ -14,6 +14,22 @@ from database import init_db, get_db
 
 app = Flask(__name__)
 
+# Flag to track if database has been initialised this run
+_db_initialised = False
+
+
+@app.before_request
+def ensure_db():
+    """
+    Make sure the database is initialised before handling any request.
+    This runs once per app lifetime, before the first request.
+    Handles both `python app.py` and `flask run` startup methods.
+    """
+    global _db_initialised
+    if not _db_initialised:
+        init_db()
+        _db_initialised = True
+
 
 def extract_youtube_id(url):
     """
@@ -96,6 +112,7 @@ def home():
 
             # Get the video_id that was just created
             video_id = cursor.lastrowid
+            # Close connection BEFORE redirect (response hasn't been sent yet)
             conn.close()
 
             # Redirect to question creation page for this video
@@ -105,6 +122,7 @@ def home():
             # Video already exists -- just redirect to its question creation page
             cursor.execute('SELECT video_id FROM videos WHERE youtube_id = ?', (youtube_id,))
             video_id = cursor.fetchone()['video_id']
+            # Close connection BEFORE redirect
             conn.close()
             return redirect(url_for('create', video_id=video_id))
 
@@ -239,6 +257,7 @@ def create(video_id):
 
     # GET request -- just show the page with the list of existing questions
     questions = get_questions_for_video(video_id)
+    # get_questions_for_video opens and closes its own connection, so close this one now
     conn.close()
     return render_template('create.html', video=video, questions=questions, errors=None, form_data=None)
 
@@ -283,13 +302,15 @@ def watch(video_id):
         return 'Video not found', 404
 
     # Count how many questions this video has
-    # If there are no questions, we shouldn't even be here
+    # If there are no questions, redirect to the create page
     cursor.execute('SELECT COUNT(*) as count FROM questions WHERE video_id = ?', (video_id,))
     question_count = cursor.fetchone()['count']
 
     if question_count == 0:
         conn.close()
-        return 'This video has no questions yet. Add some questions first.', 400
+        # Can't watch a video with no questions -- send them to create page
+        # (in a real system this would use flash messages, but keeping it simple)
+        return redirect(url_for('create', video_id=video_id))
 
     # Create a new session for this viewing attempt
     # The ? stops SQL injection (Mr. Chen was very particular about this)
@@ -514,7 +535,7 @@ def summary(session_id):
     # Get the session info joined with video details
     # Need the video title and video_id for the "Watch Again" link
     cursor.execute('''
-        SELECT s.session_id, s.score, s.total_questions, s.start_time,
+        SELECT s.session_id, s.score, s.total_questions, s.start_time, s.completed,
                v.title, v.video_id, v.youtube_id
         FROM sessions s
         JOIN videos v ON s.video_id = v.video_id
@@ -526,6 +547,11 @@ def summary(session_id):
     if not session:
         conn.close()
         return 'Session not found', 404
+
+    # Don't allow viewing summary for incomplete sessions (score will be NULL)
+    if not session['completed']:
+        conn.close()
+        return 'This session is not complete yet', 400
 
     # Calculate percentage for display
     percentage = round((session['score'] / session['total_questions']) * 100)
