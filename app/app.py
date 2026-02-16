@@ -357,9 +357,11 @@ def api_checkpoints(video_id):
     # Query from Design 2.2 -- gets all questions in timestamp order
     # The ORDER BY is critical because the checkpoint algorithm relies on
     # questions being in the right sequence
+    # Now includes hint_text and worked_example for multi-stage feedback support
     cursor.execute('''
         SELECT question_id, timestamp_seconds, question_text,
-               correct_answer, feedback_text, question_type, options
+               correct_answer, feedback_text, hint_text, worked_example,
+               question_type, options
         FROM questions
         WHERE video_id = ?
         ORDER BY timestamp_seconds ASC
@@ -379,17 +381,24 @@ def api_checkpoints(video_id):
 def api_submit_answer():
     """
     API endpoint for answer submission and evaluation.
-    Receives JSON: {session_id, question_id, student_answer}
-    Returns JSON: {is_correct, feedback, correct_answer (if wrong), student_answer}
+    Receives JSON: {session_id, question_id, student_answer, attempt_number}
+    Returns JSON: {is_correct, feedback, hint (attempt 1), worked_example (attempt 2),
+                   correct_answer (attempt 2), can_retry, can_continue}
 
-    The evaluation happens here on the server -- we can't have the correct answer
-    sitting in the browser's JavaScript where a student could find it.
+    Multi-stage feedback support:
+    - First wrong answer: show feedback + hint, allow retry
+    - Second wrong answer: show feedback + worked example + correct answer, no retry
+    - Correct answer: congratulate and continue
+
+    Only the FIRST attempt gets saved to the database -- retries are for learning,
+    not scoring. The original answer is what counts for the session score.
     """
     # Get the JSON payload from the request
     data = request.get_json()
     session_id = data.get('session_id')
     question_id = data.get('question_id')
     student_answer = data.get('student_answer', '').strip()
+    attempt_number = data.get('attempt_number', 1)  # defaults to 1 for backwards compatibility
 
     # Basic validation -- make sure we have all required fields
     if not session_id or not question_id or not student_answer:
@@ -398,9 +407,9 @@ def api_submit_answer():
     conn = get_db()
     cursor = conn.cursor()
 
-    # Fetch the question's correct answer, feedback, and question type
+    # Fetch the question data -- now including hint_text and worked_example for multi-stage feedback
     cursor.execute('''
-        SELECT correct_answer, feedback_text, question_type
+        SELECT correct_answer, feedback_text, hint_text, worked_example, question_type
         FROM questions
         WHERE question_id = ?
     ''', (question_id,))
@@ -413,6 +422,8 @@ def api_submit_answer():
 
     correct_answer = question['correct_answer']
     feedback_text = question['feedback_text']
+    hint_text = question['hint_text']
+    worked_example = question['worked_example']
     question_type = question['question_type']
 
     # Evaluate the answer using the algorithm from Design 2.3
@@ -429,27 +440,49 @@ def api_submit_answer():
     # Convert boolean to 0/1 for SQLite
     is_correct_int = 1 if is_correct else 0
 
-    # Save the answer to the database
-    # The ? stops SQL injection (Mr. Chen was very particular about this)
-    cursor.execute('''
-        INSERT INTO answers (session_id, question_id, student_answer, is_correct)
-        VALUES (?, ?, ?, ?)
-    ''', (session_id, question_id, student_answer, is_correct_int))
-    conn.commit()
+    # Only save to the database on the FIRST attempt
+    # Retries are for learning, not scoring -- the original answer is what counts
+    # This ensures the session score reflects the student's initial understanding
+    if attempt_number == 1:
+        cursor.execute('''
+            INSERT INTO answers (session_id, question_id, student_answer, is_correct)
+            VALUES (?, ?, ?, ?)
+        ''', (session_id, question_id, student_answer, is_correct_int))
+        conn.commit()
+
     conn.close()
 
-    # Build the response
+    # Build the response based on correctness and attempt number
     response = {
         'is_correct': is_correct,
-        'student_answer': student_answer
+        'student_answer': student_answer,
+        'attempt_number': attempt_number
     }
 
     if is_correct:
-        response['feedback'] = 'Correct!'
+        # Correct answer -- provide positive feedback
+        if attempt_number == 1:
+            response['feedback'] = 'Correct!'
+        else:
+            # Got it right after using the hint -- still correct, but acknowledge they needed help
+            response['feedback'] = 'Correct after hint!'
+        response['can_continue'] = True
     else:
-        # Wrong answer -- send the constructive feedback and the correct answer
-        response['feedback'] = feedback_text
-        response['correct_answer'] = correct_answer
+        # Wrong answer -- multi-stage feedback based on attempt number
+        if attempt_number == 1:
+            # First wrong attempt: show feedback + hint, scaffold their reasoning
+            response['feedback'] = feedback_text
+            response['hint'] = hint_text
+            response['can_retry'] = True
+            response['can_continue'] = False
+        else:
+            # Second wrong attempt: show worked example + correct answer, no more retries
+            # At this point they need to see the full solution to move forward
+            response['feedback'] = feedback_text
+            response['worked_example'] = worked_example
+            response['correct_answer'] = correct_answer
+            response['can_retry'] = False
+            response['can_continue'] = True
 
     return jsonify(response)
 
