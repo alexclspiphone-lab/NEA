@@ -183,28 +183,49 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
         return;
     }
 
-    // Send the answer to the server for evaluation
-    // This is Stage 5's job -- for now, just log it and show a placeholder
-    // The actual AJAX call to /api/submit-answer will be added in Stage 5
-    console.log('Answer submitted:', studentAnswer);
-    console.log('Question ID:', currentQuestionId);
-    console.log('Session ID:', SESSION_ID);
+    // Send the answer to Flask for server-side evaluation
+    // This prevents students from finding the correct answer in the browser console
+    fetch('/api/submit-answer', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            session_id: SESSION_ID,
+            question_id: currentQuestionId,
+            student_answer: studentAnswer
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        // Hide the question modal
+        document.getElementById('question-modal').style.display = 'none';
 
-    // PLACEHOLDER for Stage 5:
-    // In Stage 5, this will be replaced with a real fetch() call to /api/submit-answer
-    // and the feedback pop-up will show real server-side evaluation results
+        // Show the feedback modal with the server's evaluation
+        const feedbackContent = document.getElementById('feedback-content');
 
-    // For now, just hide the question modal and show a placeholder feedback
-    document.getElementById('question-modal').style.display = 'none';
+        if (data.is_correct) {
+            // Correct answer -- show green success message
+            feedbackContent.innerHTML = `
+                <p style="color: #4CAF50; font-weight: bold;">Correct!</p>
+                <p>Your answer: "${data.student_answer}"</p>
+            `;
+        } else {
+            // Wrong answer -- show red indicator, their answer, correct answer, and feedback
+            feedbackContent.innerHTML = `
+                <p style="color: #f44336; font-weight: bold;">Not quite.</p>
+                <p>Your answer: "${data.student_answer}"</p>
+                <p>Correct answer: "${data.correct_answer}"</p>
+                <p style="margin-top: 15px;">${data.feedback}</p>
+            `;
+        }
 
-    const feedbackContent = document.getElementById('feedback-content');
-    feedbackContent.innerHTML = `
-        <p><strong>Placeholder Feedback</strong></p>
-        <p>Your answer: "${studentAnswer}"</p>
-        <p>(Answer evaluation will be implemented in Stage 5)</p>
-    `;
-
-    document.getElementById('feedback-modal').style.display = 'block';
+        document.getElementById('feedback-modal').style.display = 'block';
+    })
+    .catch(error => {
+        console.error('Error submitting answer:', error);
+        alert('Something went wrong when submitting your answer. Please try again.');
+    });
 });
 
 /**
