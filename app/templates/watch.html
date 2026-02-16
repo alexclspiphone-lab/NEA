@@ -1,64 +1,66 @@
-{% extends "base.html" %}
+{% extends 'base.html' %}
 
-{% block title %}Watching: {{ video['title'] }}{% endblock %}
+{% block title %}Watch - {{ video.title }}{% endblock %}
 
 {% block content %}
-<div class="container watch-container">
-    <div class="watch-header">
-        <h1>{{ video['title'] }}</h1>
-        <span class="question-counter">Question <span id="questions-answered">0</span> of {{ question_count }}</span>
+<header style="display: flex; justify-content: space-between; align-items: center;">
+    <h1 style="margin: 0;">{{ video.title }}</h1>
+    <p style="margin: 0; font-size: 1.2em;">Question <span id="question-counter">0</span> of {{ total_questions }}</p>
+</header>
+
+<!-- YouTube player container -- the IFrame API will replace this div -->
+<div style="margin: 20px 0;">
+    <div id="player-container"></div>
+</div>
+
+<!-- Checkpoint timeline -- shows progress through the video -->
+<section>
+    <h3>Checkpoints:</h3>
+    <div id="checkpoint-timeline" style="display: flex; gap: 10px; align-items: center;">
+        <!-- Dots will be inserted here by JavaScript -->
     </div>
+</section>
 
-    <div class="video-wrapper">
-        <div id="player"></div>
+<!-- Question pop-up modal -- hidden by default, shown when checkpoint is reached -->
+<div id="question-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1000;">
+    <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 30px; border-radius: 8px; max-width: 600px; width: 90%;">
+        <h2 id="question-text">Question will appear here</h2>
 
-        <!-- Question overlay -- appears on top of the dimmed video -->
-        <div id="question-overlay" class="overlay" style="display: none;">
-            <div class="overlay-content">
-                <!-- Question state -->
-                <div id="question-panel">
-                    <p class="question-text" id="question-text"></p>
-
-                    <!-- Short answer input -->
-                    <div id="short-answer-input" style="display: none;">
-                        <input type="text" id="answer-input" placeholder="Type your answer..."
-                               maxlength="500" autocomplete="off">
-                    </div>
-
-                    <!-- MCQ options -->
-                    <div id="mcq-input" style="display: none;">
-                    </div>
-
-                    <button id="submit-answer-btn" class="btn btn-primary">Submit Answer</button>
-                </div>
-
-                <!-- Feedback state -->
-                <div id="feedback-panel" style="display: none;">
-                    <div id="feedback-indicator"></div>
-                    <p id="feedback-your-answer"></p>
-                    <p id="feedback-correct-answer" style="display: none;"></p>
-                    <p id="feedback-text"></p>
-                    <button id="continue-btn" class="btn btn-primary">Continue Watching</button>
-                </div>
-            </div>
+        <!-- Short answer input (hidden by default, shown for short_answer questions) -->
+        <div id="short-answer-container" style="display: none;">
+            <input type="text" id="student-answer-text" placeholder="Type your answer..." style="width: 100%; padding: 10px; margin: 10px 0; font-size: 1em;">
         </div>
-    </div>
 
-    <!-- Checkpoint timeline -->
-    <div class="checkpoint-timeline" id="checkpoint-timeline">
+        <!-- MCQ options (hidden by default, shown for mcq questions) -->
+        <div id="mcq-container" style="display: none;">
+            <!-- Radio buttons will be inserted here by JavaScript -->
+        </div>
+
+        <button id="submit-answer-btn" style="padding: 10px 20px; font-size: 1em; cursor: pointer;">Submit Answer</button>
     </div>
 </div>
+
+<!-- Feedback pop-up modal -- hidden by default, shown after answer is submitted -->
+<div id="feedback-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1000;">
+    <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 30px; border-radius: 8px; max-width: 600px; width: 90%;">
+        <!-- Feedback content gets inserted here by JavaScript -->
+        <div id="feedback-content"></div>
+
+        <button id="continue-btn" style="padding: 10px 20px; font-size: 1em; cursor: pointer; margin-top: 20px;">Continue Watching</button>
+    </div>
+</div>
+
+<!-- Hidden data for JavaScript -- pass session_id and video info from Flask -->
+<script>
+    // These variables are set by the template and used by player.js
+    const SESSION_ID = {{ session_id }};
+    const YOUTUBE_ID = "{{ video.youtube_id }}";
+    const TOTAL_QUESTIONS = {{ total_questions }};
+    const VIDEO_ID = {{ video.video_id }};
+</script>
 {% endblock %}
 
 {% block scripts %}
-<!-- Pass data from Flask to JavaScript -->
-<script>
-    var VIDEO_ID = "{{ video['youtube_id'] }}";
-    var SESSION_ID = {{ session_id }};
-    var API_CHECKPOINTS_URL = "{{ url_for('get_checkpoints', video_id=video['video_id']) }}";
-    var API_SUBMIT_URL = "{{ url_for('submit_answer') }}";
-    var API_COMPLETE_URL = "{{ url_for('complete_session') }}";
-    var SUMMARY_URL = "{{ url_for('summary', session_id=session_id) }}";
-</script>
+<!-- Load player.js which contains the checkpoint synchronisation algorithm -->
 <script src="{{ url_for('static', filename='js/player.js') }}"></script>
 {% endblock %}

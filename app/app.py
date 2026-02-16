@@ -1,442 +1,519 @@
+"""
+Flask application for the video learning system.
+Entry point for all routes -- handles video entry, question creation, playback, and progress.
+Stage 2: Video entry and storage (home page routes only, others are stubs).
+"""
+
 from flask import Flask, render_template, request, redirect, url_for, jsonify
-from database import get_db, init_db
 import re
+import urllib.request
 import json
+import sqlite3
+from database import init_db, get_db
+
 
 app = Flask(__name__)
 
+# Flag to track if database has been initialised this run
+_db_initialised = False
+
+
+@app.before_request
+def ensure_db():
+    """
+    Make sure the database is initialised before handling any request.
+    This runs once per app lifetime, before the first request.
+    Handles both `python app.py` and `flask run` startup methods.
+    """
+    global _db_initialised
+    if not _db_initialised:
+        init_db()
+        _db_initialised = True
+
 
 def extract_youtube_id(url):
-    """Extract the 11-character YouTube video ID from various URL formats."""
-    # Pattern for youtube.com/watch?v=XXXXXXXXXXX
-    match = re.search(r'(?:youtube\.com/watch\?v=)([\w-]{11})', url)
-    if match:
-        return match.group(1)
+    """
+    Extract the 11-character YouTube video ID from a URL.
+    Supports youtube.com/watch?v=..., youtu.be/..., and youtube.com/embed/...
+    Returns None if not a valid YouTube URL or if ID can't be found.
+    """
+    # Three patterns to handle -- watch URLs, short URLs, and embed URLs
+    patterns = [
+        r'youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})',  # standard watch URL
+        r'youtu\.be/([a-zA-Z0-9_-]{11})',              # short URL
+        r'youtube\.com/embed/([a-zA-Z0-9_-]{11})'      # embed URL
+    ]
 
-    # Pattern for youtu.be/XXXXXXXXXXX
-    match = re.search(r'(?:youtu\.be/)([\w-]{11})', url)
-    if match:
-        return match.group(1)
+    for pattern in patterns:
+        match = re.search(pattern, url)
+        if match:
+            return match.group(1)  # group(1) is the ID from the parentheses
 
-    # Pattern for youtube.com/embed/XXXXXXXXXXX
-    match = re.search(r'(?:youtube\.com/embed/)([\w-]{11})', url)
-    if match:
-        return match.group(1)
-
+    # if none of the patterns matched, it's not a valid YouTube URL
     return None
 
 
-def get_video_title(youtube_id):
-    """Try to get the video title using yt-dlp. Falls back to a placeholder."""
+def get_video_metadata(youtube_id):
+    """
+    Fetch video title and channel name from YouTube using the oEmbed API.
+    This doesn't need an API key, which makes it perfect for this project.
+    Returns a tuple: (title, channel_name) or fallback values if the API fails.
+    """
+    oembed_url = f'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={youtube_id}&format=json'
+
     try:
-        import yt_dlp
-        ydl_opts = {
-            'quiet': True,
-            'no_warnings': True,
-            'skip_download': True,
-        }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(f'https://www.youtube.com/watch?v={youtube_id}', download=False)
-            return info.get('title', 'Untitled Video'), info.get('channel', 'Unknown Channel')
-    except Exception:
-        return None, None
+        # urllib.request is in the standard library -- no external packages needed
+        with urllib.request.urlopen(oembed_url) as response:
+            data = json.loads(response.read().decode())
+            title = data.get('title', 'Unknown Title')
+            channel_name = data.get('author_name', 'Unknown Channel')
+            return title, channel_name
+    except Exception as e:
+        # If the API call fails for any reason, fall back to safe defaults
+        # This could happen if the video doesn't exist or if there's no internet
+        print(f"Failed to fetch metadata: {e}")
+        return 'Unknown Title', 'Unknown Channel'
 
-
-def normalise_answer(text):
-    """Clean up an answer string for comparison -- lowercase, trim, strip punctuation."""
-    text = text.lower().strip()
-    punctuation = '.!?,'
-    while len(text) > 0 and text[-1] in punctuation:
-        text = text[:-1]
-    return text
-
-
-# ---- HTML PAGE ROUTES ----
 
 @app.route('/', methods=['GET', 'POST'])
 def home():
-    db = get_db()
-    error = None
-
+    """
+    Home page -- shows list of previously added videos and handles new video submissions.
+    GET: render the page with the video list
+    POST: process a YouTube URL, save the video, redirect to question creation
+    """
     if request.method == 'POST':
-        url = request.form.get('url', '').strip()
+        # Student submitted a YouTube URL
+        video_url = request.form.get('video_url', '').strip()
 
-        if not url:
-            error = 'Please enter a YouTube URL.'
-        else:
-            youtube_id = extract_youtube_id(url)
-            if not youtube_id:
-                error = 'Please enter a valid YouTube URL.'
-            else:
-                # Check if this video already exists
-                existing = db.execute(
-                    'SELECT video_id FROM videos WHERE youtube_id = ?',
-                    (youtube_id,)
-                ).fetchone()
+        # Validation step 1: make sure they actually entered something
+        if not video_url:
+            return render_template('home.html', videos=get_video_list(), error='Please enter a YouTube URL')
 
-                if existing:
-                    db.close()
-                    return redirect(url_for('create', video_id=existing['video_id']))
+        # Validation step 2: extract the YouTube ID
+        youtube_id = extract_youtube_id(video_url)
+        if not youtube_id:
+            return render_template('home.html', videos=get_video_list(), error='Invalid YouTube URL. Please use a link like youtube.com/watch?v=... or youtu.be/...')
 
-                # Try to get the video title from YouTube
-                title, channel = get_video_title(youtube_id)
-                if title is None:
-                    title = 'Untitled Video'
-                    channel = 'Unknown Channel'
+        # Fetch metadata from YouTube (title and channel name)
+        title, channel_name = get_video_metadata(youtube_id)
 
-                db.execute(
-                    'INSERT INTO videos (youtube_id, title, channel_name, url) VALUES (?, ?, ?, ?)',
-                    (youtube_id, title, channel, url)
-                )
-                db.commit()
+        # Save to database (handle duplicates gracefully)
+        conn = get_db()
+        cursor = conn.cursor()
 
-                video = db.execute(
-                    'SELECT video_id FROM videos WHERE youtube_id = ?',
-                    (youtube_id,)
-                ).fetchone()
-                db.close()
-                return redirect(url_for('create', video_id=video['video_id']))
+        try:
+            # Try to insert -- if youtube_id already exists, UNIQUE constraint will fail
+            cursor.execute('''
+                INSERT INTO videos (youtube_id, title, channel_name, url)
+                VALUES (?, ?, ?, ?)
+            ''', (youtube_id, title, channel_name, video_url))
+            conn.commit()
 
-    # Get all videos with their question counts and best scores
-    videos = db.execute('''
+            # Get the video_id that was just created
+            video_id = cursor.lastrowid
+            # Close connection BEFORE redirect (response hasn't been sent yet)
+            conn.close()
+
+            # Redirect to question creation page for this video
+            return redirect(url_for('create', video_id=video_id))
+
+        except sqlite3.IntegrityError:
+            # Video already exists -- just redirect to its question creation page
+            cursor.execute('SELECT video_id FROM videos WHERE youtube_id = ?', (youtube_id,))
+            video_id = cursor.fetchone()['video_id']
+            # Close connection BEFORE redirect
+            conn.close()
+            return redirect(url_for('create', video_id=video_id))
+
+    # GET request -- just show the home page with the list of videos
+    return render_template('home.html', videos=get_video_list(), error=None)
+
+
+def get_video_list():
+    """
+    Get all videos with their best completed session score.
+    Uses a LEFT JOIN so videos with no sessions still appear in the list.
+    Returns a list of video rows (each row is dict-like due to row_factory).
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Query from Design 2.2 -- gets videos with their best score from completed sessions
+    cursor.execute('''
         SELECT v.video_id, v.youtube_id, v.title, v.channel_name,
-               COUNT(DISTINCT q.question_id) as question_count,
-               MAX(CASE WHEN s.completed = 1 THEN s.score ELSE NULL END) as best_score,
-               MAX(CASE WHEN s.completed = 1 THEN s.total_questions ELSE NULL END) as best_total
+               MAX(s.score) as best_score, s.total_questions
         FROM videos v
-        LEFT JOIN questions q ON v.video_id = q.video_id
-        LEFT JOIN sessions s ON v.video_id = s.video_id
+        LEFT JOIN sessions s ON v.video_id = s.video_id AND s.completed = 1
         GROUP BY v.video_id
         ORDER BY v.date_added DESC
-    ''').fetchall()
+    ''')
 
-    db.close()
-    return render_template('home.html', videos=videos, error=error)
+    videos = cursor.fetchall()
+    conn.close()
+    return videos
 
+
+# --- STUB ROUTES (pages not built yet) ---
 
 @app.route('/create/<int:video_id>', methods=['GET', 'POST'])
 def create(video_id):
-    db = get_db()
-    error = None
-    success = None
+    """
+    Question creation page for the given video.
+    GET: show the video with embedded player and question form
+    POST: validate and save a new question to the database
+    """
+    conn = get_db()
+    cursor = conn.cursor()
 
-    video = db.execute(
-        'SELECT * FROM videos WHERE video_id = ?', (video_id,)
-    ).fetchone()
+    # Grab the video info so we can show the title and embed the player
+    cursor.execute('SELECT * FROM videos WHERE video_id = ?', (video_id,))
+    video = cursor.fetchone()
 
     if not video:
-        db.close()
-        return redirect(url_for('home'))
+        conn.close()
+        return 'Video not found', 404
 
     if request.method == 'POST':
-        timestamp = request.form.get('timestamp', '').strip()
+        # Student submitted a question -- time to validate and save
+        timestamp_seconds = request.form.get('timestamp_seconds', '').strip()
+        question_type = request.form.get('question_type', 'short_answer').strip()
         question_text = request.form.get('question_text', '').strip()
         correct_answer = request.form.get('correct_answer', '').strip()
         feedback_text = request.form.get('feedback_text', '').strip()
-        question_type = request.form.get('question_type', 'short_answer')
-        options = request.form.get('options', '').strip()
+        options = request.form.get('options', '').strip()  # only used for MCQs
 
-        # Validation
-        if not timestamp:
-            error = 'Please enter a timestamp.'
-        elif not timestamp.isdigit():
-            error = 'Timestamp must be a number (in seconds).'
-        elif int(timestamp) < 0:
-            error = 'Timestamp cannot be negative.'
-        elif not question_text:
-            error = 'Question cannot be empty.'
+        # Server-side validation -- can't trust the client
+        errors = []
+
+        # Timestamp must be a non-negative integer
+        if not timestamp_seconds:
+            errors.append('Timestamp is required')
+        else:
+            try:
+                timestamp_seconds = int(timestamp_seconds)
+                if timestamp_seconds < 0:
+                    errors.append('Timestamp cannot be negative')
+            except ValueError:
+                errors.append('Timestamp must be a whole number')
+
+        # Question text is required and shouldn't be too long
+        if not question_text:
+            errors.append('Question text is required')
         elif len(question_text) > 1000:
-            error = 'Question is too long (max 1000 characters).'
-        elif not correct_answer:
-            error = 'Correct answer cannot be empty.'
+            errors.append('Question text is too long (max 1000 characters)')
+
+        # Correct answer is required
+        if not correct_answer:
+            errors.append('Correct answer is required')
         elif len(correct_answer) > 500:
-            error = 'Correct answer is too long (max 500 characters).'
-        elif not feedback_text:
-            error = 'Feedback cannot be empty.'
+            errors.append('Correct answer is too long (max 500 characters)')
+
+        # Feedback text is required -- this is what makes wrong answers constructive
+        if not feedback_text:
+            errors.append('Feedback text is required')
         elif len(feedback_text) > 1000:
-            error = 'Feedback is too long (max 1000 characters).'
-        elif question_type == 'mcq':
-            option_list = [o.strip() for o in options.split(',') if o.strip()]
-            if len(option_list) < 2:
-                error = 'MCQ needs at least 2 options (comma-separated).'
-            elif correct_answer not in option_list:
-                error = 'The correct answer must be one of the MCQ options.'
-            elif len(option_list) != len(set(option_list)):
-                error = 'MCQ options must be unique.'
+            errors.append('Feedback text is too long (max 1000 characters)')
 
-        if not error:
-            db.execute(
-                '''INSERT INTO questions
-                   (video_id, timestamp_seconds, question_text, correct_answer,
-                    feedback_text, question_type, options)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)''',
-                (video_id, int(timestamp), question_text, correct_answer,
-                 feedback_text, question_type,
-                 options if question_type == 'mcq' else None)
-            )
-            db.commit()
-            success = 'Question saved!'
+        # Question type must be valid
+        if question_type not in ['short_answer', 'mcq']:
+            errors.append('Invalid question type')
 
-    # Get existing questions for this video
-    questions = db.execute(
-        'SELECT * FROM questions WHERE video_id = ? ORDER BY timestamp_seconds ASC',
-        (video_id,)
-    ).fetchall()
+        # If it's an MCQ, validate the options
+        if question_type == 'mcq':
+            if not options:
+                errors.append('MCQ options are required (comma-separated)')
+            else:
+                # Split the options and check them
+                option_list = [opt.strip() for opt in options.split(',')]
+                option_list = [opt for opt in option_list if opt]  # remove empty strings
 
-    db.close()
-    return render_template('create.html', video=video, questions=questions,
-                           error=error, success=success)
+                if len(option_list) < 2:
+                    errors.append('MCQ needs at least 2 options')
+                elif correct_answer not in option_list:
+                    errors.append('Correct answer must be one of the MCQ options')
+        else:
+            # Short answer questions don't use the options field
+            options = None
+
+        # If we found any problems, re-render the form with the errors
+        if errors:
+            questions = get_questions_for_video(video_id)
+            conn.close()
+            return render_template('create.html', video=video, questions=questions, errors=errors, form_data=request.form)
+
+        # All validation passed -- save to the database
+        # The ? stops SQL injection (this was drilled into us in class)
+        cursor.execute('''
+            INSERT INTO questions (video_id, timestamp_seconds, question_text,
+                                  correct_answer, feedback_text, question_type, options)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (video_id, timestamp_seconds, question_text, correct_answer, feedback_text, question_type, options))
+        conn.commit()
+        conn.close()
+
+        # Redirect back to the same page so they see the updated questions list
+        return redirect(url_for('create', video_id=video_id))
+
+    # GET request -- just show the page with the list of existing questions
+    questions = get_questions_for_video(video_id)
+    # get_questions_for_video opens and closes its own connection, so close this one now
+    conn.close()
+    return render_template('create.html', video=video, questions=questions, errors=None, form_data=None)
+
+
+def get_questions_for_video(video_id):
+    """
+    Get all questions for a video, ordered by when they appear in the video.
+    Returns a list of question rows.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Query from Design 2.2 -- gets questions in timestamp order
+    cursor.execute('''
+        SELECT question_id, timestamp_seconds, question_text, question_type
+        FROM questions
+        WHERE video_id = ?
+        ORDER BY timestamp_seconds ASC
+    ''', (video_id,))
+
+    questions = cursor.fetchall()
+    conn.close()
+    return questions
 
 
 @app.route('/watch/<int:video_id>')
 def watch(video_id):
-    db = get_db()
+    """
+    Video player page with checkpoint system.
+    GET: create a new session, fetch video details, render the player page
+    The checkpoint data is loaded via AJAX from /api/checkpoints/ once the page loads
+    """
+    conn = get_db()
+    cursor = conn.cursor()
 
-    video = db.execute(
-        'SELECT * FROM videos WHERE video_id = ?', (video_id,)
-    ).fetchone()
+    # Grab the video info
+    cursor.execute('SELECT * FROM videos WHERE video_id = ?', (video_id,))
+    video = cursor.fetchone()
 
     if not video:
-        db.close()
-        return redirect(url_for('home'))
+        conn.close()
+        return 'Video not found', 404
 
-    # Count questions for this video
-    question_count = db.execute(
-        'SELECT COUNT(*) as count FROM questions WHERE video_id = ?',
-        (video_id,)
-    ).fetchone()['count']
+    # Count how many questions this video has
+    # If there are no questions, redirect to the create page
+    cursor.execute('SELECT COUNT(*) as count FROM questions WHERE video_id = ?', (video_id,))
+    question_count = cursor.fetchone()['count']
 
     if question_count == 0:
-        db.close()
+        conn.close()
+        # Can't watch a video with no questions -- send them to create page
+        # (in a real system this would use flash messages, but keeping it simple)
         return redirect(url_for('create', video_id=video_id))
 
-    # Create a new session
-    db.execute(
-        'INSERT INTO sessions (video_id, total_questions, completed) VALUES (?, ?, 0)',
-        (video_id, question_count)
-    )
-    db.commit()
+    # Create a new session for this viewing attempt
+    # The ? stops SQL injection (Mr. Chen was very particular about this)
+    cursor.execute('''
+        INSERT INTO sessions (video_id, total_questions, completed)
+        VALUES (?, ?, 0)
+    ''', (video_id, question_count))
+    conn.commit()
 
-    session = db.execute(
-        'SELECT last_insert_rowid() as session_id'
-    ).fetchone()
-    session_id = session['session_id']
+    # Get the session_id that was just created
+    session_id = cursor.lastrowid
+    conn.close()
 
-    db.close()
-    return render_template('watch.html', video=video,
-                           session_id=session_id, question_count=question_count)
+    # Pass the video, session_id, and question count to the template
+    return render_template('watch.html', video=video, session_id=session_id, total_questions=question_count)
 
-
-@app.route('/summary/<int:session_id>')
-def summary(session_id):
-    db = get_db()
-
-    session = db.execute(
-        '''SELECT s.*, v.title, v.youtube_id
-           FROM sessions s
-           JOIN videos v ON s.video_id = v.video_id
-           WHERE s.session_id = ?''',
-        (session_id,)
-    ).fetchone()
-
-    if not session:
-        db.close()
-        return redirect(url_for('home'))
-
-    # Get all answers with question details -- ordered by timestamp
-    answers = db.execute(
-        '''SELECT q.question_text, q.correct_answer, q.feedback_text,
-                  q.timestamp_seconds, a.student_answer, a.is_correct
-           FROM answers a
-           JOIN questions q ON a.question_id = q.question_id
-           WHERE a.session_id = ?
-           ORDER BY q.timestamp_seconds ASC''',
-        (session_id,)
-    ).fetchall()
-
-    # Calculate percentage
-    total = session['total_questions']
-    score = session['score'] if session['score'] is not None else 0
-    percentage = round((score / total) * 100) if total > 0 else 0
-
-    db.close()
-    return render_template('summary.html', session=session, answers=answers,
-                           percentage=percentage)
-
-
-@app.route('/progress')
-def progress():
-    db = get_db()
-
-    # Get all completed sessions grouped by video
-    sessions = db.execute(
-        '''SELECT s.score, s.total_questions, s.start_time,
-                  v.title, v.video_id, v.youtube_id
-           FROM sessions s
-           JOIN videos v ON s.video_id = v.video_id
-           WHERE s.completed = 1
-           ORDER BY s.start_time DESC'''
-    ).fetchall()
-
-    # Build progress data using a dictionary -- keyed by video_id
-    video_progress = {}
-
-    for session in sessions:
-        vid = session['video_id']
-        if vid not in video_progress:
-            video_progress[vid] = {
-                'title': session['title'],
-                'video_id': vid,
-                'youtube_id': session['youtube_id'],
-                'attempts': 0,
-                'best_percentage': 0,
-                'latest_percentage': 0
-            }
-
-        total = session['total_questions']
-        score = session['score'] if session['score'] else 0
-        percentage = round((score / total) * 100) if total > 0 else 0
-
-        video_progress[vid]['attempts'] += 1
-
-        # First one we see is the latest (query ordered by start_time DESC)
-        if video_progress[vid]['attempts'] == 1:
-            video_progress[vid]['latest_percentage'] = percentage
-
-        if percentage > video_progress[vid]['best_percentage']:
-            video_progress[vid]['best_percentage'] = percentage
-
-    # Sort weakest-first so videos that need work show up at the top
-    progress_list = sorted(video_progress.values(),
-                           key=lambda x: x['best_percentage'])
-
-    db.close()
-    return render_template('progress.html', progress=progress_list)
-
-
-# ---- API ROUTES (JSON, called by JavaScript via AJAX) ----
 
 @app.route('/api/checkpoints/<int:video_id>')
-def get_checkpoints(video_id):
-    db = get_db()
+def api_checkpoints(video_id):
+    """
+    API endpoint that returns all checkpoint data for a video as JSON.
+    This gets called by JavaScript on page load -- the checkpoint algorithm
+    needs all the question data in memory so it can check timestamps without
+    waiting for the server every time.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
 
-    checkpoints = db.execute(
-        '''SELECT question_id, timestamp_seconds, question_text,
-                  correct_answer, feedback_text, question_type, options
-           FROM questions
-           WHERE video_id = ?
-           ORDER BY timestamp_seconds ASC''',
-        (video_id,)
-    ).fetchall()
+    # Query from Design 2.2 -- gets all questions in timestamp order
+    # The ORDER BY is critical because the checkpoint algorithm relies on
+    # questions being in the right sequence
+    cursor.execute('''
+        SELECT question_id, timestamp_seconds, question_text,
+               correct_answer, feedback_text, question_type, options
+        FROM questions
+        WHERE video_id = ?
+        ORDER BY timestamp_seconds ASC
+    ''', (video_id,))
 
-    # Convert to list of dicts for JSON
-    result = []
-    for cp in checkpoints:
-        result.append({
-            'question_id': cp['question_id'],
-            'timestamp_seconds': cp['timestamp_seconds'],
-            'question_text': cp['question_text'],
-            'feedback_text': cp['feedback_text'],
-            'question_type': cp['question_type'],
-            'options': cp['options'].split(',') if cp['options'] else None
-        })
+    checkpoints = cursor.fetchall()
+    conn.close()
 
-    db.close()
-    return jsonify(result)
+    # Convert Row objects to dictionaries so jsonify can handle them
+    # Row objects from sqlite3 support dict() conversion
+    checkpoints_list = [dict(row) for row in checkpoints]
+
+    return jsonify(checkpoints_list)
 
 
 @app.route('/api/submit-answer', methods=['POST'])
-def submit_answer():
-    data = request.get_json()
+def api_submit_answer():
+    """
+    API endpoint for answer submission and evaluation.
+    Receives JSON: {session_id, question_id, student_answer}
+    Returns JSON: {is_correct, feedback, correct_answer (if wrong), student_answer}
 
+    The evaluation happens here on the server -- we can't have the correct answer
+    sitting in the browser's JavaScript where a student could find it.
+    """
+    # Get the JSON payload from the request
+    data = request.get_json()
     session_id = data.get('session_id')
     question_id = data.get('question_id')
     student_answer = data.get('student_answer', '').strip()
 
-    if not student_answer:
-        return jsonify({'error': 'Answer cannot be empty.'}), 400
+    # Basic validation -- make sure we have all required fields
+    if not session_id or not question_id or not student_answer:
+        return jsonify({'error': 'Missing required fields'}), 400
 
-    if len(student_answer) > 500:
-        return jsonify({'error': 'Answer is too long.'}), 400
+    conn = get_db()
+    cursor = conn.cursor()
 
-    db = get_db()
+    # Fetch the question's correct answer, feedback, and question type
+    cursor.execute('''
+        SELECT correct_answer, feedback_text, question_type
+        FROM questions
+        WHERE question_id = ?
+    ''', (question_id,))
 
-    # Look up the correct answer from the database
-    question = db.execute(
-        'SELECT correct_answer, feedback_text, question_type FROM questions WHERE question_id = ?',
-        (question_id,)
-    ).fetchone()
+    question = cursor.fetchone()
 
     if not question:
-        db.close()
-        return jsonify({'error': 'Question not found.'}), 404
+        conn.close()
+        return jsonify({'error': 'Question not found'}), 404
 
-    # Evaluate the answer
     correct_answer = question['correct_answer']
-    question_type = question['question_type']
     feedback_text = question['feedback_text']
+    question_type = question['question_type']
 
+    # Evaluate the answer using the algorithm from Design 2.3
     if question_type == 'mcq':
-        is_correct = 1 if student_answer == correct_answer else 0
+        # MCQ is straightforward -- exact match on the selected option
+        is_correct = (student_answer == correct_answer)
     else:
         # Short answer -- normalise both strings before comparing
+        # This handles case differences, trailing spaces, and punctuation
         cleaned_student = normalise_answer(student_answer)
         cleaned_correct = normalise_answer(correct_answer)
-        is_correct = 1 if cleaned_student == cleaned_correct else 0
+        is_correct = (cleaned_student == cleaned_correct)
 
-    # Save the answer to the database immediately
-    db.execute(
-        '''INSERT INTO answers (session_id, question_id, student_answer, is_correct)
-           VALUES (?, ?, ?, ?)''',
-        (session_id, question_id, student_answer, is_correct)
-    )
-    db.commit()
+    # Convert boolean to 0/1 for SQLite
+    is_correct_int = 1 if is_correct else 0
+
+    # Save the answer to the database
+    # The ? stops SQL injection (Mr. Chen was very particular about this)
+    cursor.execute('''
+        INSERT INTO answers (session_id, question_id, student_answer, is_correct)
+        VALUES (?, ?, ?, ?)
+    ''', (session_id, question_id, student_answer, is_correct_int))
+    conn.commit()
+    conn.close()
+
+    # Build the response
+    response = {
+        'is_correct': is_correct,
+        'student_answer': student_answer
+    }
 
     if is_correct:
-        response = {
-            'is_correct': True,
-            'feedback': 'Correct!'
-        }
+        response['feedback'] = 'Correct!'
     else:
-        response = {
-            'is_correct': False,
-            'correct_answer': correct_answer,
-            'feedback': feedback_text
-        }
+        # Wrong answer -- send the constructive feedback and the correct answer
+        response['feedback'] = feedback_text
+        response['correct_answer'] = correct_answer
 
-    db.close()
     return jsonify(response)
 
 
+def normalise_answer(text):
+    """
+    Normalise an answer string for comparison.
+    From Design 2.3 -- this is the string cleanup algorithm.
+
+    Steps:
+    1. Convert to lowercase
+    2. Strip leading/trailing whitespace
+    3. Strip trailing punctuation (.!?,)
+
+    This catches common variations like "Photosynthesis" vs "photosynthesis."
+    or "supply and demand  " vs "supply and demand"
+    """
+    # Step 1: lowercase everything
+    text = text.lower()
+
+    # Step 2: strip leading/trailing whitespace
+    text = text.strip()
+
+    # Step 3: strip trailing punctuation
+    # The pseudocode uses a while loop -- I'll do the same
+    punctuation = '.!?,'
+    while len(text) > 0 and text[-1] in punctuation:
+        text = text[:-1]  # remove the last character
+
+    return text
+
+
 @app.route('/api/complete-session', methods=['POST'])
-def complete_session():
+def api_complete_session():
+    """
+    API endpoint for session completion.
+    Receives JSON: {session_id}
+    Calculates the score by counting correct answers, updates the session record,
+    and returns JSON: {score, total, percentage, session_id}
+
+    This gets called by JavaScript when the student answers the last checkpoint.
+    """
     data = request.get_json()
     session_id = data.get('session_id')
 
-    db = get_db()
+    if not session_id:
+        return jsonify({'error': 'Missing session_id'}), 400
 
-    # Calculate the final score using the SUM trick from Design 2.2
-    result = db.execute(
-        '''SELECT COUNT(*) AS total_answered,
-                  SUM(is_correct) AS correct_count
-           FROM answers WHERE session_id = ?''',
-        (session_id,)
-    ).fetchone()
+    conn = get_db()
+    cursor = conn.cursor()
 
+    # Calculate the score using the query from Design 2.2
+    # SUM(is_correct) is a trick -- since is_correct is 0 or 1, summing gives you the count
+    cursor.execute('''
+        SELECT COUNT(*) AS total_answered, SUM(is_correct) AS correct_count
+        FROM answers WHERE session_id = ?
+    ''', (session_id,))
+
+    result = cursor.fetchone()
     total_answered = result['total_answered']
-    correct_count = result['correct_count'] if result['correct_count'] else 0
+    correct_count = result['correct_count'] or 0  # handle NULL if no correct answers
 
-    percentage = round((correct_count / total_answered) * 100) if total_answered > 0 else 0
+    # Calculate percentage (integer is fine for this project)
+    if total_answered > 0:
+        percentage = round((correct_count / total_answered) * 100)
+    else:
+        # This shouldn't happen, but better safe than sorry
+        percentage = 0
 
-    # Update the session record
-    db.execute(
-        '''UPDATE sessions SET score = ?, completed = 1,
-           end_time = CURRENT_TIMESTAMP WHERE session_id = ?''',
-        (correct_count, session_id)
-    )
-    db.commit()
+    # Update the session record to mark it complete
+    # The ? stops SQL injection (this was drilled into us in class)
+    cursor.execute('''
+        UPDATE sessions SET score = ?, completed = 1, end_time = CURRENT_TIMESTAMP
+        WHERE session_id = ?
+    ''', (correct_count, session_id))
+    conn.commit()
+    conn.close()
 
-    db.close()
+    # Send back the score data so JavaScript can redirect to the summary page
     return jsonify({
         'score': correct_count,
         'total': total_answered,
@@ -445,6 +522,154 @@ def complete_session():
     })
 
 
+@app.route('/summary/<int:session_id>')
+def summary(session_id):
+    """
+    Session summary page after completing all checkpoints.
+    GET: fetch session details and per-question breakdown, render the summary page
+    Shows the score, percentage, and every question with the student's answer
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Get the session info joined with video details
+    # Need the video title and video_id for the "Watch Again" link
+    cursor.execute('''
+        SELECT s.session_id, s.score, s.total_questions, s.start_time, s.completed,
+               v.title, v.video_id, v.youtube_id
+        FROM sessions s
+        JOIN videos v ON s.video_id = v.video_id
+        WHERE s.session_id = ?
+    ''', (session_id,))
+
+    session = cursor.fetchone()
+
+    if not session:
+        conn.close()
+        return 'Session not found', 404
+
+    # Don't allow viewing summary for incomplete sessions (score will be NULL)
+    if not session['completed']:
+        conn.close()
+        return 'This session is not complete yet', 400
+
+    # Calculate percentage for display
+    percentage = round((session['score'] / session['total_questions']) * 100)
+
+    # Get the per-question breakdown using the JOIN query from Design 2.2
+    # Ordered by timestamp so the questions appear in the same order as the video
+    cursor.execute('''
+        SELECT q.question_text, q.correct_answer, q.feedback_text, q.timestamp_seconds,
+               a.student_answer, a.is_correct
+        FROM answers a
+        JOIN questions q ON a.question_id = q.question_id
+        WHERE a.session_id = ?
+        ORDER BY q.timestamp_seconds ASC
+    ''', (session_id,))
+
+    answers = cursor.fetchall()
+    conn.close()
+
+    # Pass everything to the template
+    return render_template('summary.html', session=session, answers=answers, percentage=percentage)
+
+
+@app.route('/progress')
+def progress():
+    """
+    Progress tracking dashboard across all sessions.
+    GET: fetch all completed sessions grouped by video, render the progress page
+    Shows weakest videos first so students can see what needs work
+    """
+    # Build the progress data using the algorithm from Design 2.3
+    progress_data = get_progress_data()
+
+    # Pass to the template
+    return render_template('progress.html', progress_data=progress_data)
+
+
+def get_progress_data():
+    """
+    Get progress data for all videos with completed sessions.
+    From Design 2.3 -- groups sessions by video, tracks best and latest scores,
+    and sorts weakest-first so videos that need work appear at the top.
+
+    Returns a sorted list of dictionaries, each containing:
+    - title, video_id, youtube_id
+    - attempts (count of completed sessions)
+    - best_score, best_total, best_percentage
+    - latest_score, latest_total, latest_percentage
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Query from Design 2.2 -- gets all completed sessions with video details
+    # ORDER BY start_time DESC means the first session we see for each video is the latest
+    cursor.execute('''
+        SELECT s.score, s.total_questions, s.start_time,
+               v.title, v.video_id, v.youtube_id
+        FROM sessions s
+        JOIN videos v ON s.video_id = v.video_id
+        WHERE s.completed = 1
+        ORDER BY s.start_time DESC
+    ''')
+
+    sessions = cursor.fetchall()
+    conn.close()
+
+    # Use a dictionary keyed by video_id to accumulate sessions
+    video_progress = {}
+
+    # Loop through each completed session
+    for session in sessions:
+        video_id = session['video_id']
+
+        # If we haven't seen this video yet, create an entry for it
+        if video_id not in video_progress:
+            video_progress[video_id] = {
+                'title': session['title'],
+                'video_id': video_id,
+                'youtube_id': session['youtube_id'],
+                'attempts': 0,
+                'best_score': 0,
+                'best_total': 0,
+                'best_percentage': 0,
+                'latest_score': 0,
+                'latest_total': 0,
+                'latest_percentage': 0
+            }
+
+        # Increment the attempts counter
+        video_progress[video_id]['attempts'] += 1
+
+        # Calculate percentage for this session
+        percentage = round((session['score'] / session['total_questions']) * 100)
+
+        # First one we see is the latest (because query is ordered by start_time DESC)
+        if video_progress[video_id]['attempts'] == 1:
+            video_progress[video_id]['latest_score'] = session['score']
+            video_progress[video_id]['latest_total'] = session['total_questions']
+            video_progress[video_id]['latest_percentage'] = percentage
+
+        # Track the best score (highest percentage)
+        if percentage > video_progress[video_id]['best_percentage']:
+            video_progress[video_id]['best_score'] = session['score']
+            video_progress[video_id]['best_total'] = session['total_questions']
+            video_progress[video_id]['best_percentage'] = percentage
+
+    # Convert dictionary to list and sort by best_percentage ascending (weakest first)
+    # This is the key UX decision from Design 2.3 -- videos that need work show up at the top
+    progress_list = sorted(video_progress.values(), key=lambda x: x['best_percentage'])
+
+    return progress_list
+
+
+# --- App runner ---
+
 if __name__ == '__main__':
+    # Initialize the database on startup (creates tables if they don't exist)
     init_db()
-    app.run(debug=True, port=5000)
+
+    # Run Flask in debug mode for development
+    # Port 5001 because 5000 is often taken by macOS AirPlay
+    app.run(debug=True, port=5001)

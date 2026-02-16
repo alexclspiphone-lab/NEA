@@ -1,309 +1,314 @@
-// player.js -- YouTube player + checkpoint synchronisation
-// This is the core of the active engagement mechanism.
-// The checkpoint algorithm from Design 2.3 lives here.
+/**
+ * Video player checkpoint synchronisation algorithm.
+ * This implements the linear search from Design Section 2.3 -- the specification algorithm.
+ *
+ * The algorithm checks every 500ms whether the video has reached the next checkpoint.
+ * It uses a linear search approach: keep track of which checkpoint comes next (nextCheckpointIndex),
+ * compare the current time against that checkpoint's timestamp, and only move forward when
+ * the student answers that question.
+ */
 
-var player;
-var checkpoints = [];
-var nextCheckpointIndex = 0;
-var pollingInterval = null;
-var questionsAnswered = 0;
+// Global variables that track the state of the checkpoint system
+let player;  // YouTube IFrame Player object
+let checkpoints = [];  // Array of all checkpoint data (loaded from /api/checkpoints/)
+let nextCheckpointIndex = 0;  // Which checkpoint we're waiting for next (the cursor for linear search)
+let checkInterval;  // Timer ID for the 500ms polling interval
+let currentQuestionId;  // Which question is currently being answered
 
-// ---- Load checkpoint data from Flask ----
-// All checkpoint data gets pre-loaded when the page starts,
-// so questions appear instantly when a checkpoint is reached.
-// This is the pre-loading approach from Design 2.1.
+// Load the YouTube IFrame API
+// This script tag gets inserted dynamically as per the YouTube API docs
+const tag = document.createElement('script');
+tag.src = "https://www.youtube.com/iframe_api";
+const firstScriptTag = document.getElementsByTagName('script')[0];
+firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 
-function loadCheckpoints() {
-    fetch(API_CHECKPOINTS_URL)
-        .then(function(response) { return response.json(); })
-        .then(function(data) {
-            checkpoints = data;
-            buildTimeline();
-            loadYouTubeAPI();
-        });
-}
-
-// ---- YouTube IFrame API ----
-
-function loadYouTubeAPI() {
-    var tag = document.createElement('script');
-    tag.src = "https://www.youtube.com/iframe_api";
-    var firstScriptTag = document.getElementsByTagName('script')[0];
-    firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
-}
-
-// This function name is required by the YouTube API -- it gets
-// called automatically when the API script finishes loading
+// This function is called automatically by the YouTube API when it's ready
+// The name "onYouTubeIframeAPIReady" is required -- the API looks for this exact function
 function onYouTubeIframeAPIReady() {
-    player = new YT.Player('player', {
+    player = new YT.Player('player-container', {
         height: '480',
         width: '854',
-        videoId: VIDEO_ID,
-        playerVars: {
-            'playsinline': 1,
-            'rel': 0
-        },
+        videoId: YOUTUBE_ID,  // set by the template
         events: {
-            'onReady': onPlayerReady,
-            'onStateChange': onPlayerStateChange
+            'onReady': onPlayerReady
         }
     });
 }
 
+// Called when the YouTube player has loaded and is ready to play
 function onPlayerReady(event) {
-    // Don't auto-play -- let the student click play when ready
+    // Fetch all the checkpoint data from the server
+    // This is the pre-loading approach from Design 2.1 -- all questions are loaded
+    // into memory on page load so they appear instantly when checkpoints are reached
+    fetch(`/api/checkpoints/${VIDEO_ID}`)
+        .then(response => response.json())
+        .then(data => {
+            checkpoints = data;  // store the checkpoint array
+            console.log(`Loaded ${checkpoints.length} checkpoints`);
+
+            // Edge case: if there are no checkpoints (shouldn't happen, but just in case)
+            if (checkpoints.length === 0) {
+                alert('This video has no questions. Please add questions first.');
+                window.location.href = '/';
+                return;
+            }
+
+            // Build the checkpoint timeline UI
+            buildCheckpointTimeline();
+
+            // Start the checkpoint checking loop
+            // Every 500ms, call checkForCheckpoint() to see if we've hit the next one
+            checkInterval = setInterval(checkForCheckpoint, 500);
+        })
+        .catch(error => {
+            console.error('Failed to load checkpoints:', error);
+            alert('Could not load questions for this video. Please refresh the page.');
+        });
 }
 
-function onPlayerStateChange(event) {
-    // YT.PlayerState.PLAYING === 1
-    if (event.data === 1) {
-        // Start the polling loop when the video plays
-        startPolling();
-    } else {
-        // Stop polling when paused/ended to save resources
-        stopPolling();
-    }
-}
-
-// ---- Checkpoint Polling Loop ----
-// This is the checkpoint synchronisation algorithm from Design 2.3.
-// Every 500ms, check if the video has reached the next checkpoint.
-
-function startPolling() {
-    if (pollingInterval) return; // already running
-    pollingInterval = setInterval(checkForCheckpoint, 500);
-}
-
-function stopPolling() {
-    if (pollingInterval) {
-        clearInterval(pollingInterval);
-        pollingInterval = null;
-    }
-}
-
+/**
+ * CHECKPOINT SYNCHRONISATION ALGORITHM (from Design 2.3)
+ *
+ * This is the specification algorithm -- a linear search through the checkpoints array.
+ * It's called every 500ms while the video is playing.
+ *
+ * The key insight is that checkpoints are already sorted by timestamp_seconds (from the SQL query),
+ * so I only need to check the NEXT checkpoint, not all of them. The nextCheckpointIndex variable
+ * is basically a cursor moving through the list one step at a time.
+ *
+ * I use >= instead of == for the comparison because the video might skip past the exact
+ * timestamp (the check happens every 500ms, so if a checkpoint is at 60.0 seconds, the check
+ * might fire at 59.8 and then again at 60.3, missing 60.0 completely).
+ */
 function checkForCheckpoint() {
-    // If all checkpoints have been done, stop checking
+    // If we've already done all the checkpoints, stop checking
     if (nextCheckpointIndex >= checkpoints.length) {
-        stopPolling();
+        clearInterval(checkInterval);
         return;
     }
 
-    var currentTime = player.getCurrentTime();
-    var nextCheckpoint = checkpoints[nextCheckpointIndex];
+    // Get the current playback position from the YouTube player
+    const currentTime = player.getCurrentTime();
 
-    // Using >= instead of == because the timer fires every 500ms,
-    // so the exact timestamp might be missed. This catches it on the
-    // next tick after the video passes that point. (Design 2.3)
+    // Get the next checkpoint we're waiting for
+    const nextCheckpoint = checkpoints[nextCheckpointIndex];
+
+    // Check if we've reached or passed this checkpoint's timestamp
+    // Using >= not == because the timer might skip the exact second
     if (currentTime >= nextCheckpoint.timestamp_seconds) {
+        // Pause the video
         player.pauseVideo();
+
+        // Show the question pop-up
         showQuestion(nextCheckpoint);
-        nextCheckpointIndex++;
+
+        // Note: we DON'T increment nextCheckpointIndex here
+        // That only happens when the student clicks Continue after answering
+        // This prevents the same checkpoint from triggering again if they rewind
     }
 }
 
-// ---- Question Display ----
-
+/**
+ * Display the question pop-up for the given checkpoint.
+ * The checkpoint object has all the data we need: question_text, question_type, options, etc.
+ */
 function showQuestion(checkpoint) {
-    var overlay = document.getElementById('question-overlay');
-    var questionPanel = document.getElementById('question-panel');
-    var feedbackPanel = document.getElementById('feedback-panel');
+    // Store the current question ID so we can send it with the answer
+    currentQuestionId = checkpoint.question_id;
 
-    // Show question, hide feedback
-    questionPanel.style.display = 'block';
-    feedbackPanel.style.display = 'none';
+    // Update the question counter
+    document.getElementById('question-counter').textContent = nextCheckpointIndex + 1;
 
-    // Set question text
+    // Set the question text
     document.getElementById('question-text').textContent = checkpoint.question_text;
 
-    // Show the right input type
-    var shortAnswerDiv = document.getElementById('short-answer-input');
-    var mcqDiv = document.getElementById('mcq-input');
+    // Show the appropriate input type based on question_type
+    if (checkpoint.question_type === 'short_answer') {
+        // Show text input, hide MCQ options
+        document.getElementById('short-answer-container').style.display = 'block';
+        document.getElementById('mcq-container').style.display = 'none';
+        document.getElementById('student-answer-text').value = '';  // clear previous answer
+    } else if (checkpoint.question_type === 'mcq') {
+        // Show MCQ options, hide text input
+        document.getElementById('short-answer-container').style.display = 'none';
+        document.getElementById('mcq-container').style.display = 'block';
 
-    if (checkpoint.question_type === 'mcq') {
-        shortAnswerDiv.style.display = 'none';
-        mcqDiv.style.display = 'block';
+        // Build radio buttons from the options string (comma-separated)
+        const mcqContainer = document.getElementById('mcq-container');
+        mcqContainer.innerHTML = '';  // clear any previous options
 
-        // Build MCQ radio buttons
-        mcqDiv.innerHTML = '';
-        checkpoint.options.forEach(function(option) {
-            var label = document.createElement('label');
-            label.className = 'mcq-option';
-            var radio = document.createElement('input');
+        const options = checkpoint.options.split(',');
+        options.forEach((option, index) => {
+            const label = document.createElement('label');
+            label.style.display = 'block';
+            label.style.margin = '10px 0';
+
+            const radio = document.createElement('input');
             radio.type = 'radio';
-            radio.name = 'mcq-answer';
-            radio.value = option;
+            radio.name = 'mcq-option';
+            radio.value = option.trim();
+            radio.id = `mcq-option-${index}`;
+
             label.appendChild(radio);
-            label.appendChild(document.createTextNode(' ' + option));
-            mcqDiv.appendChild(label);
+            label.appendChild(document.createTextNode(' ' + option.trim()));
+            mcqContainer.appendChild(label);
         });
-    } else {
-        shortAnswerDiv.style.display = 'block';
-        mcqDiv.style.display = 'none';
-        document.getElementById('answer-input').value = '';
-        document.getElementById('answer-input').focus();
     }
 
-    // Store the current checkpoint for the submit handler
-    overlay.dataset.questionId = checkpoint.question_id;
-    overlay.dataset.questionType = checkpoint.question_type;
-
-    // Show the overlay
-    overlay.style.display = 'flex';
+    // Show the question modal
+    document.getElementById('question-modal').style.display = 'block';
 }
 
-// ---- Answer Submission (AJAX) ----
+/**
+ * Handle answer submission.
+ * Send the student's answer to the server via AJAX, get back whether it's correct,
+ * and show the feedback pop-up.
+ *
+ * NOTE: The actual answer evaluation happens on the server (in Flask) because
+ * we can't have the correct answer sitting in the browser JavaScript where a
+ * student could find it by opening the console.
+ */
+document.getElementById('submit-answer-btn').addEventListener('click', () => {
+    // Get the student's answer based on question type
+    let studentAnswer;
+    const questionType = checkpoints[nextCheckpointIndex].question_type;
 
-document.getElementById('submit-answer-btn').addEventListener('click', function() {
-    var overlay = document.getElementById('question-overlay');
-    var questionType = overlay.dataset.questionType;
-    var questionId = parseInt(overlay.dataset.questionId);
-    var studentAnswer;
-
-    if (questionType === 'mcq') {
-        var selected = document.querySelector('input[name="mcq-answer"]:checked');
+    if (questionType === 'short_answer') {
+        studentAnswer = document.getElementById('student-answer-text').value.trim();
+    } else if (questionType === 'mcq') {
+        const selected = document.querySelector('input[name="mcq-option"]:checked');
         if (!selected) {
-            alert('Please select an answer.');
+            alert('Please select an option');
             return;
         }
         studentAnswer = selected.value;
-    } else {
-        studentAnswer = document.getElementById('answer-input').value.trim();
-        if (!studentAnswer) {
-            alert('Please type an answer.');
-            return;
-        }
     }
 
-    // Send to Flask via AJAX -- no page reload!
-    // This is critical because reloading would destroy the YouTube player
-    fetch(API_SUBMIT_URL, {
+    // Validation -- don't allow empty answers
+    if (!studentAnswer) {
+        alert('Please enter an answer');
+        return;
+    }
+
+    // Send the answer to Flask for server-side evaluation
+    // This prevents students from finding the correct answer in the browser console
+    fetch('/api/submit-answer', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+            'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
             session_id: SESSION_ID,
-            question_id: questionId,
+            question_id: currentQuestionId,
             student_answer: studentAnswer
         })
     })
-    .then(function(response) { return response.json(); })
-    .then(function(data) {
-        showFeedback(data, studentAnswer);
-    });
-});
+    .then(response => response.json())
+    .then(data => {
+        // Hide the question modal
+        document.getElementById('question-modal').style.display = 'none';
 
-// ---- Feedback Display ----
+        // Show the feedback modal with the server's evaluation
+        const feedbackContent = document.getElementById('feedback-content');
 
-function showFeedback(data, studentAnswer) {
-    var questionPanel = document.getElementById('question-panel');
-    var feedbackPanel = document.getElementById('feedback-panel');
+        if (data.is_correct) {
+            // Correct answer -- show green success message
+            feedbackContent.innerHTML = `
+                <p style="color: #4CAF50; font-weight: bold;">Correct!</p>
+                <p>Your answer: "${data.student_answer}"</p>
+            `;
+        } else {
+            // Wrong answer -- show red indicator, their answer, correct answer, and feedback
+            feedbackContent.innerHTML = `
+                <p style="color: #f44336; font-weight: bold;">Not quite.</p>
+                <p>Your answer: "${data.student_answer}"</p>
+                <p>Correct answer: "${data.correct_answer}"</p>
+                <p style="margin-top: 15px;">${data.feedback}</p>
+            `;
+        }
 
-    questionPanel.style.display = 'none';
-    feedbackPanel.style.display = 'block';
-
-    var indicator = document.getElementById('feedback-indicator');
-    var yourAnswer = document.getElementById('feedback-your-answer');
-    var correctAnswer = document.getElementById('feedback-correct-answer');
-    var feedbackText = document.getElementById('feedback-text');
-
-    if (data.is_correct) {
-        indicator.textContent = 'Correct!';
-        indicator.className = 'feedback-correct';
-        yourAnswer.textContent = 'Your answer: "' + studentAnswer + '"';
-        correctAnswer.style.display = 'none';
-        feedbackText.textContent = '';
-    } else {
-        indicator.textContent = 'Not quite.';
-        indicator.className = 'feedback-incorrect';
-        yourAnswer.textContent = 'Your answer: "' + studentAnswer + '"';
-        correctAnswer.textContent = 'Correct answer: "' + data.correct_answer + '"';
-        correctAnswer.style.display = 'block';
-        feedbackText.textContent = data.feedback;
-    }
-
-    // Update the counter
-    questionsAnswered++;
-    document.getElementById('questions-answered').textContent = questionsAnswered;
-
-    // Update the timeline
-    updateTimeline(nextCheckpointIndex - 1);
-}
-
-// ---- Continue Button ----
-
-document.getElementById('continue-btn').addEventListener('click', function() {
-    var overlay = document.getElementById('question-overlay');
-    overlay.style.display = 'none';
-
-    // Check if there are more checkpoints
-    if (nextCheckpointIndex >= checkpoints.length) {
-        // Session complete -- tell Flask and redirect to summary
-        completeSession();
-    } else {
-        // Resume the video
-        player.playVideo();
-    }
-});
-
-// ---- Session Completion ----
-
-function completeSession() {
-    fetch(API_COMPLETE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            session_id: SESSION_ID
-        })
+        document.getElementById('feedback-modal').style.display = 'block';
     })
-    .then(function(response) { return response.json(); })
-    .then(function(data) {
-        // Redirect to the summary page
-        window.location.href = SUMMARY_URL;
+    .catch(error => {
+        console.error('Error submitting answer:', error);
+        // If AJAX fails, hide question modal and show an error
+        document.getElementById('question-modal').style.display = 'none';
+        alert('Something went wrong when submitting your answer. Network error or server down. Please check your connection and try refreshing the page.');
+        // Don't advance checkpoint -- let them retry
     });
-}
+});
 
-// ---- Checkpoint Timeline ----
-// Visual indicator showing which checkpoints have been completed
+/**
+ * Handle Continue button click.
+ * Resume the video, advance to the next checkpoint, and update the timeline.
+ */
+document.getElementById('continue-btn').addEventListener('click', () => {
+    // Hide the feedback modal
+    document.getElementById('feedback-modal').style.display = 'none';
 
-function buildTimeline() {
-    var timeline = document.getElementById('checkpoint-timeline');
-    timeline.innerHTML = '';
+    // Mark this checkpoint as completed in the timeline
+    markCheckpointComplete(nextCheckpointIndex);
 
-    checkpoints.forEach(function(cp, index) {
-        var dot = document.createElement('div');
-        dot.className = 'timeline-dot pending';
-        dot.title = formatTime(cp.timestamp_seconds);
+    // Advance to the next checkpoint
+    // This is the key part of the linear search -- the cursor moves forward one step
+    nextCheckpointIndex++;
 
-        var label = document.createElement('span');
-        label.className = 'timeline-label';
-        label.textContent = formatTime(cp.timestamp_seconds);
-
-        var item = document.createElement('div');
-        item.className = 'timeline-item';
-        item.appendChild(dot);
-        item.appendChild(label);
-        timeline.appendChild(item);
-    });
-}
-
-function updateTimeline(completedIndex) {
-    var dots = document.querySelectorAll('.timeline-dot');
-    if (dots[completedIndex]) {
-        dots[completedIndex].className = 'timeline-dot completed';
-    }
-}
-
-function formatTime(seconds) {
-    var mins = Math.floor(seconds / 60);
-    var secs = seconds % 60;
-    return mins + ':' + (secs < 10 ? '0' : '') + secs;
-}
-
-// Allow submitting with Enter key on short answer
-document.getElementById('answer-input').addEventListener('keypress', function(e) {
-    if (e.key === 'Enter') {
-        document.getElementById('submit-answer-btn').click();
+    // If there are more checkpoints, resume the video
+    if (nextCheckpointIndex < checkpoints.length) {
+        player.playVideo();
+    } else {
+        // All checkpoints done -- session is complete
+        // Call the /api/complete-session endpoint to calculate score and mark session complete
+        fetch('/api/complete-session', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                session_id: SESSION_ID
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            // Redirect to the summary page
+            window.location.href = `/summary/${data.session_id}`;
+        })
+        .catch(error => {
+            console.error('Error completing session:', error);
+            alert('Something went wrong when completing your session. Network error or server down. Your answers have been saved, but we cannot calculate the score right now. Please check your connection and try refreshing.');
+        });
     }
 });
 
-// ---- Start everything ----
-loadCheckpoints();
+/**
+ * Build the checkpoint timeline UI.
+ * One dot per checkpoint, initially empty (not completed).
+ */
+function buildCheckpointTimeline() {
+    const timeline = document.getElementById('checkpoint-timeline');
+    timeline.innerHTML = '';  // clear any existing dots
+
+    checkpoints.forEach((checkpoint, index) => {
+        const dot = document.createElement('div');
+        dot.id = `checkpoint-dot-${index}`;
+        dot.style.width = '20px';
+        dot.style.height = '20px';
+        dot.style.borderRadius = '50%';
+        dot.style.border = '2px solid #333';
+        dot.style.backgroundColor = 'white';  // empty by default
+        dot.title = `${checkpoint.timestamp_seconds}s: ${checkpoint.question_text.substring(0, 30)}...`;
+
+        timeline.appendChild(dot);
+    });
+}
+
+/**
+ * Mark a checkpoint as completed in the timeline.
+ * Fill the dot to show progress.
+ */
+function markCheckpointComplete(index) {
+    const dot = document.getElementById(`checkpoint-dot-${index}`);
+    if (dot) {
+        dot.style.backgroundColor = '#4CAF50';  // green fill
+    }
+}

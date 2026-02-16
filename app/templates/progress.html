@@ -1,37 +1,41 @@
 {% extends "base.html" %}
 
-{% block title %}Your Progress - ActiveRevise{% endblock %}
+{% block title %}Progress - Video Learning System{% endblock %}
 
 {% block content %}
-<div class="container">
+<div class="progress-page">
     <h1>Your Progress</h1>
 
-    {% if progress %}
-    <div class="progress-list">
-        {% for video in progress %}
-        <div class="progress-card">
-            <div class="progress-info">
-                <h3>{{ video['title'] }}</h3>
-                <div class="progress-stats">
-                    <span>Sessions: {{ video['attempts'] }}</span>
-                    <span>Best: {{ video['best_percentage'] }}%</span>
-                    <span>Latest: {{ video['latest_percentage'] }}%</span>
-                </div>
-                <div class="progress-bar">
-                    <div class="progress-fill {% if video['best_percentage'] >= 70 %}good{% elif video['best_percentage'] >= 40 %}ok{% else %}poor{% endif %}"
-                         style="width: {{ video['best_percentage'] }}%"></div>
-                </div>
-            </div>
-            <div class="progress-actions">
-                <a href="{{ url_for('watch', video_id=video['video_id']) }}" class="btn btn-primary">Watch Again</a>
-            </div>
-        </div>
-        {% endfor %}
-    </div>
+    {% if not progress_data %}
+        <p class="empty-state">No completed sessions yet. Start by <a href="{{ url_for('home') }}">adding a video</a> on the home page.</p>
     {% else %}
-    <div class="empty-state">
-        <p>No completed sessions yet. <a href="{{ url_for('home') }}">Start watching</a> to track your progress.</p>
-    </div>
+        <div class="progress-list">
+            {% for video in progress_data %}
+                <div class="video-progress">
+                    <h2>{{ video.title }}</h2>
+
+                    <div class="progress-stats">
+                        <p>Sessions: {{ video.attempts }}</p>
+                        <p>Best: {{ video.best_score }}/{{ video.best_total }} ({{ video.best_percentage }}%)</p>
+                        <p>Latest: {{ video.latest_score }}/{{ video.latest_total }} ({{ video.latest_percentage }}%)</p>
+                    </div>
+
+                    {# Colour indicator based on best percentage #}
+                    {% if video.best_percentage < 50 %}
+                        <p class="progress-indicator needs-work">Needs Work</p>
+                    {% elif video.best_percentage < 80 %}
+                        <p class="progress-indicator getting-there">Getting There</p>
+                    {% else %}
+                        <p class="progress-indicator strong">Strong</p>
+                    {% endif %}
+
+                    <div class="progress-actions">
+                        <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn">Watch Again</a>
+                        <a href="{{ url_for('create', video_id=video.video_id) }}" class="btn">Add Questions</a>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
     {% endif %}
 </div>
 {% endblock %}
