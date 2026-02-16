@@ -181,6 +181,8 @@ def create(video_id):
         question_text = request.form.get('question_text', '').strip()
         correct_answer = request.form.get('correct_answer', '').strip()
         feedback_text = request.form.get('feedback_text', '').strip()
+        hint_text = request.form.get('hint_text', '').strip()
+        worked_example = request.form.get('worked_example', '').strip()
         options = request.form.get('options', '').strip()  # only used for MCQs
 
         # Server-side validation -- can't trust the client
@@ -215,6 +217,18 @@ def create(video_id):
         elif len(feedback_text) > 1000:
             errors.append('Feedback text is too long (max 1000 characters)')
 
+        # Hint text is required -- shown after the first wrong attempt to scaffold reasoning
+        if not hint_text:
+            errors.append('Hint text is required')
+        elif len(hint_text) > 1000:
+            errors.append('Hint text is too long (max 1000 characters)')
+
+        # Worked example is required -- shown after the second wrong attempt with full solution
+        if not worked_example:
+            errors.append('Worked example is required')
+        elif len(worked_example) > 2000:
+            errors.append('Worked example is too long (max 2000 characters)')
+
         # Question type must be valid
         if question_type not in ['short_answer', 'mcq']:
             errors.append('Invalid question type')
@@ -246,9 +260,10 @@ def create(video_id):
         # The ? stops SQL injection (this was drilled into us in class)
         cursor.execute('''
             INSERT INTO questions (video_id, timestamp_seconds, question_text,
-                                  correct_answer, feedback_text, question_type, options)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        ''', (video_id, timestamp_seconds, question_text, correct_answer, feedback_text, question_type, options))
+                                  correct_answer, feedback_text, hint_text,
+                                  worked_example, question_type, options)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (video_id, timestamp_seconds, question_text, correct_answer, feedback_text, hint_text, worked_example, question_type, options))
         conn.commit()
         conn.close()
 
