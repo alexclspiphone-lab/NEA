@@ -48,6 +48,8 @@ def init_db():
     # Questions table -- stores checkpoint questions for each video
     # CHECK constraint stops negative timestamps (doesn't make sense to have a checkpoint at -5 seconds)
     # Options field is NULL for short-answer questions, only used for MCQs
+    # hint_text shown after first wrong attempt, worked_example after second wrong attempt
+    # Multi-stage feedback helps students learn from mistakes instead of just seeing the answer
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS questions (
             question_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,6 +58,8 @@ def init_db():
             question_text TEXT NOT NULL,
             correct_answer TEXT NOT NULL,
             feedback_text TEXT NOT NULL,
+            hint_text TEXT NOT NULL,
+            worked_example TEXT NOT NULL,
             question_type TEXT NOT NULL DEFAULT 'short_answer',
             options TEXT,
             FOREIGN KEY (video_id) REFERENCES videos(video_id)
