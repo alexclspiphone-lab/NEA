@@ -446,10 +446,106 @@ def normalise_answer(text):
     return text
 
 
+@app.route('/api/complete-session', methods=['POST'])
+def api_complete_session():
+    """
+    API endpoint for session completion.
+    Receives JSON: {session_id}
+    Calculates the score by counting correct answers, updates the session record,
+    and returns JSON: {score, total, percentage, session_id}
+
+    This gets called by JavaScript when the student answers the last checkpoint.
+    """
+    data = request.get_json()
+    session_id = data.get('session_id')
+
+    if not session_id:
+        return jsonify({'error': 'Missing session_id'}), 400
+
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Calculate the score using the query from Design 2.2
+    # SUM(is_correct) is a trick -- since is_correct is 0 or 1, summing gives you the count
+    cursor.execute('''
+        SELECT COUNT(*) AS total_answered, SUM(is_correct) AS correct_count
+        FROM answers WHERE session_id = ?
+    ''', (session_id,))
+
+    result = cursor.fetchone()
+    total_answered = result['total_answered']
+    correct_count = result['correct_count'] or 0  # handle NULL if no correct answers
+
+    # Calculate percentage (integer is fine for this project)
+    if total_answered > 0:
+        percentage = round((correct_count / total_answered) * 100)
+    else:
+        # This shouldn't happen, but better safe than sorry
+        percentage = 0
+
+    # Update the session record to mark it complete
+    # The ? stops SQL injection (this was drilled into us in class)
+    cursor.execute('''
+        UPDATE sessions SET score = ?, completed = 1, end_time = CURRENT_TIMESTAMP
+        WHERE session_id = ?
+    ''', (correct_count, session_id))
+    conn.commit()
+    conn.close()
+
+    # Send back the score data so JavaScript can redirect to the summary page
+    return jsonify({
+        'score': correct_count,
+        'total': total_answered,
+        'percentage': percentage,
+        'session_id': session_id
+    })
+
+
 @app.route('/summary/<int:session_id>')
 def summary(session_id):
-    """Session summary page after completing all checkpoints."""
-    return f'Summary page for session {session_id}'
+    """
+    Session summary page after completing all checkpoints.
+    GET: fetch session details and per-question breakdown, render the summary page
+    Shows the score, percentage, and every question with the student's answer
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Get the session info joined with video details
+    # Need the video title and video_id for the "Watch Again" link
+    cursor.execute('''
+        SELECT s.session_id, s.score, s.total_questions, s.start_time,
+               v.title, v.video_id, v.youtube_id
+        FROM sessions s
+        JOIN videos v ON s.video_id = v.video_id
+        WHERE s.session_id = ?
+    ''', (session_id,))
+
+    session = cursor.fetchone()
+
+    if not session:
+        conn.close()
+        return 'Session not found', 404
+
+    # Calculate percentage for display
+    percentage = round((session['score'] / session['total_questions']) * 100)
+
+    # Get the per-question breakdown using the JOIN query from Design 2.2
+    # Ordered by timestamp so the questions appear in the same order as the video
+    cursor.execute('''
+        SELECT q.question_text, q.correct_answer, q.feedback_text, q.timestamp_seconds,
+               a.student_answer, a.is_correct
+        FROM answers a
+        JOIN questions q ON a.question_id = q.question_id
+        WHERE a.session_id = ?
+        ORDER BY q.timestamp_seconds ASC
+    ''', (session_id,))
+
+    answers = cursor.fetchall()
+    conn.close()
+
+    # Pass everything to the template
+    return render_template('summary.html', session=session, answers=answers, percentage=percentage)
 
 
 @app.route('/progress')

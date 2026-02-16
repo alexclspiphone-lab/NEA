@@ -248,9 +248,25 @@ document.getElementById('continue-btn').addEventListener('click', () => {
         player.playVideo();
     } else {
         // All checkpoints done -- session is complete
-        // This will be handled properly in Stage 6 (redirect to summary page)
-        console.log('Session complete!');
-        alert('Session complete! (Summary page will be implemented in Stage 6)');
+        // Call the /api/complete-session endpoint to calculate score and mark session complete
+        fetch('/api/complete-session', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                session_id: SESSION_ID
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            // Redirect to the summary page
+            window.location.href = `/summary/${data.session_id}`;
+        })
+        .catch(error => {
+            console.error('Error completing session:', error);
+            alert('Something went wrong when completing your session. Please try again.');
+        });
     }
 });
 
