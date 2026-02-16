@@ -21,7 +21,7 @@
 
     <!-- Show error message if URL validation failed -->
     {% if error %}
-    <p style="color: red;">{{ error }}</p>
+    <p class="error">{{ error }}</p>
     {% endif %}
 </section>
 
@@ -32,7 +32,7 @@
     {% if videos %}
         <!-- Loop through each video and show its details -->
         {% for video in videos %}
-        <div>
+        <div class="video-card">
             <h3>{{ video.title }}</h3>
             <p>by {{ video.channel_name }}</p>
 
@@ -44,10 +44,9 @@
             {% endif %}
 
             <!-- Links to watch or add questions -->
-            <a href="{{ url_for('watch', video_id=video.video_id) }}">Watch</a>
-            <a href="{{ url_for('create', video_id=video.video_id) }}">Add Questions</a>
+            <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn">Watch</a>
+            <a href="{{ url_for('create', video_id=video.video_id) }}" class="btn">Add Questions</a>
         </div>
-        <hr>
         {% endfor %}
     {% else %}
         <p>No videos added yet. Paste a YouTube URL above to get started.</p>

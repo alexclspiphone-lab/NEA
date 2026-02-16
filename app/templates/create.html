@@ -20,7 +20,7 @@
 
 <!-- Show any validation errors -->
 {% if errors %}
-<div style="color: red;">
+<div class="error">
     <p><strong>Please fix the following errors:</strong></p>
     <ul>
         {% for error in errors %}
@@ -117,7 +117,7 @@
 </section>
 
 <!-- List of questions already added for this video -->
-<section>
+<section class="questions-list">
     <h2>Questions Added ({{ questions|length }})</h2>
 
     {% if questions %}
@@ -132,9 +132,7 @@
         </ul>
 
         <!-- Start Session button only appears if there are questions -->
-        <a href="{{ url_for('watch', video_id=video.video_id) }}">
-            <button type="button">Start Session</button>
-        </a>
+        <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn">Start Session</a>
     {% else %}
         <p>No questions yet. Add at least one question above to start a session.</p>
     {% endif %}

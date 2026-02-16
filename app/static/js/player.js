@@ -46,6 +46,13 @@ function onPlayerReady(event) {
             checkpoints = data;  // store the checkpoint array
             console.log(`Loaded ${checkpoints.length} checkpoints`);
 
+            // Edge case: if there are no checkpoints (shouldn't happen, but just in case)
+            if (checkpoints.length === 0) {
+                alert('This video has no questions. Please add questions first.');
+                window.location.href = '/';
+                return;
+            }
+
             // Build the checkpoint timeline UI
             buildCheckpointTimeline();
 
@@ -224,7 +231,10 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
     })
     .catch(error => {
         console.error('Error submitting answer:', error);
-        alert('Something went wrong when submitting your answer. Please try again.');
+        // If AJAX fails, hide question modal and show an error
+        document.getElementById('question-modal').style.display = 'none';
+        alert('Something went wrong when submitting your answer. Network error or server down. Please check your connection and try refreshing the page.');
+        // Don't advance checkpoint -- let them retry
     });
 });
 
@@ -265,7 +275,7 @@ document.getElementById('continue-btn').addEventListener('click', () => {
         })
         .catch(error => {
             console.error('Error completing session:', error);
-            alert('Something went wrong when completing your session. Please try again.');
+            alert('Something went wrong when completing your session. Network error or server down. Your answers have been saved, but we cannot calculate the score right now. Please check your connection and try refreshing.');
         });
     }
 });
