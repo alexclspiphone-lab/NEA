@@ -101,6 +101,28 @@
                       required>{{ form_data.feedback_text if form_data else '' }}</textarea>
         </div>
 
+        <!-- Hint for first wrong attempt -- helps students without giving away the answer -->
+        <div>
+            <label for="hint_text">Hint (shown after first wrong attempt):</label>
+            <textarea id="hint_text"
+                      name="hint_text"
+                      rows="3"
+                      maxlength="1000"
+                      placeholder="Try thinking about... Consider what happens when... What if you..."
+                      required>{{ form_data.hint_text if form_data else '' }}</textarea>
+        </div>
+
+        <!-- Worked example for second wrong attempt -- scaffolds the full solution -->
+        <div>
+            <label for="worked_example">Worked Example (shown after second wrong attempt):</label>
+            <textarea id="worked_example"
+                      name="worked_example"
+                      rows="4"
+                      maxlength="2000"
+                      placeholder="Step 1: ... Step 2: ... Therefore the answer is..."
+                      required>{{ form_data.worked_example if form_data else '' }}</textarea>
+        </div>
+
         <!-- MCQ options -- only visible when MCQ is selected -->
         <div id="mcq-options-container" style="display: none;">
             <label for="options">MCQ Options (comma-separated):</label>
@@ -126,7 +148,7 @@
             <li>
                 [{{ question.timestamp_seconds }}s]
                 {{ question.question_text|truncate(50) }}
-                ({{ question.question_type }})
+                ({{ question.question_type }}, 3 feedback stages)
             </li>
             {% endfor %}
         </ul>
