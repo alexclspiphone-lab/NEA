@@ -14,6 +14,7 @@ let checkpoints = [];  // Array of all checkpoint data (loaded from /api/checkpo
 let nextCheckpointIndex = 0;  // Which checkpoint we're waiting for next (the cursor for linear search)
 let checkInterval;  // Timer ID for the 500ms polling interval
 let currentQuestionId;  // Which question is currently being answered
+let attemptCount = 0;  // tracks how many times the student has attempted the current question
 
 // Load the YouTube IFrame API
 // This script tag gets inserted dynamically as per the YouTube API docs
@@ -116,6 +117,9 @@ function showQuestion(checkpoint) {
     // Store the current question ID so we can send it with the answer
     currentQuestionId = checkpoint.question_id;
 
+    // Reset attempt counter for each new question
+    attemptCount = 0;
+
     // Update the question counter
     document.getElementById('question-counter').textContent = nextCheckpointIndex + 1;
 
@@ -190,6 +194,9 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
         return;
     }
 
+    // Increment the attempt counter before sending
+    attemptCount++;
+
     // Send the answer to Flask for server-side evaluation
     // This prevents students from finding the correct answer in the browser console
     fetch('/api/submit-answer', {
@@ -200,7 +207,8 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
         body: JSON.stringify({
             session_id: SESSION_ID,
             question_id: currentQuestionId,
-            student_answer: studentAnswer
+            student_answer: studentAnswer,
+            attempt_number: attemptCount
         })
     })
     .then(response => response.json())
@@ -217,16 +225,38 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
                 <p style="color: #4CAF50; font-weight: bold;">Correct!</p>
                 <p>Your answer: "${data.student_answer}"</p>
             `;
+            // Show Continue button, hide Try Again
+            document.getElementById('continue-btn').style.display = 'inline-block';
+            document.getElementById('try-again-btn').style.display = 'none';
+        } else if (data.can_retry) {
+            // First wrong answer -- show hint, allow retry
+            feedbackContent.innerHTML = `
+                <p style="color: #f44336; font-weight: bold;">Not quite.</p>
+                <p>Your answer: "${data.student_answer}"</p>
+                <p style="margin-top: 15px; padding: 15px; background: #fff3cd; border-left: 4px solid #ffc107; border-radius: 4px;">
+                    <strong>Hint:</strong> ${data.hint}
+                </p>
+            `;
+            // Show Try Again button, hide Continue
+            document.getElementById('try-again-btn').style.display = 'inline-block';
+            document.getElementById('continue-btn').style.display = 'none';
         } else {
-            // Wrong answer -- show red indicator, their answer, correct answer, and feedback
+            // Second wrong answer -- show worked example, correct answer, no retry
             feedbackContent.innerHTML = `
                 <p style="color: #f44336; font-weight: bold;">Not quite.</p>
                 <p>Your answer: "${data.student_answer}"</p>
                 <p>Correct answer: "${data.correct_answer}"</p>
                 <p style="margin-top: 15px;">${data.feedback}</p>
+                <div style="margin-top: 15px; padding: 15px; background: #e8f4fd; border-left: 4px solid #2196F3; border-radius: 4px;">
+                    <strong>Worked Example:</strong><br>${data.worked_example}
+                </div>
             `;
+            // Show Continue button, hide Try Again
+            document.getElementById('continue-btn').style.display = 'inline-block';
+            document.getElementById('try-again-btn').style.display = 'none';
         }
 
+        // Show feedback modal
         document.getElementById('feedback-modal').style.display = 'block';
     })
     .catch(error => {
@@ -239,12 +269,38 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
 });
 
 /**
+ * Handle Try Again button click.
+ * This is the multi-stage feedback system -- after the first wrong answer,
+ * the student gets a hint and a chance to retry the same question.
+ */
+document.getElementById('try-again-btn').addEventListener('click', () => {
+    // Hide feedback modal
+    document.getElementById('feedback-modal').style.display = 'none';
+
+    // Show question modal again for retry
+    document.getElementById('question-modal').style.display = 'block';
+
+    // Clear the previous answer so they start fresh
+    if (checkpoints[nextCheckpointIndex].question_type === 'short_answer') {
+        document.getElementById('student-answer-text').value = '';
+    } else {
+        // Uncheck MCQ radio buttons
+        const selected = document.querySelector('input[name="mcq-option"]:checked');
+        if (selected) selected.checked = false;
+    }
+});
+
+/**
  * Handle Continue button click.
  * Resume the video, advance to the next checkpoint, and update the timeline.
  */
 document.getElementById('continue-btn').addEventListener('click', () => {
+    // Guard against double-click -- if the modal is already hidden, don't do anything
+    const feedbackModal = document.getElementById('feedback-modal');
+    if (feedbackModal.style.display === 'none') return;
+
     // Hide the feedback modal
-    document.getElementById('feedback-modal').style.display = 'none';
+    feedbackModal.style.display = 'none';
 
     // Mark this checkpoint as completed in the timeline
     markCheckpointComplete(nextCheckpointIndex);
