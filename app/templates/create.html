@@ -1,0 +1,172 @@
+{% extends 'base.html' %}
+
+{% block title %}Add Questions - {{ video.title }}{% endblock %}
+
+{% block content %}
+<h1>Creating questions for: "{{ video.title }}"</h1>
+<p>by {{ video.channel_name }}</p>
+
+<!-- Embedded YouTube player so you can watch and pick timestamps -->
+<div>
+    <iframe id="youtube-player"
+            width="640"
+            height="360"
+            src="https://www.youtube.com/embed/{{ video.youtube_id }}"
+            frameborder="0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowfullscreen>
+    </iframe>
+</div>
+
+<!-- Show any validation errors -->
+{% if errors %}
+<div style="color: red;">
+    <p><strong>Please fix the following errors:</strong></p>
+    <ul>
+        {% for error in errors %}
+        <li>{{ error }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<!-- Question creation form -->
+<section>
+    <h2>Add a Question</h2>
+
+    <form method="POST" action="{{ url_for('create', video_id=video.video_id) }}">
+        <!-- Timestamp field -- when in the video this question triggers -->
+        <div>
+            <label for="timestamp_seconds">Timestamp (seconds):</label>
+            <input type="number"
+                   id="timestamp_seconds"
+                   name="timestamp_seconds"
+                   min="0"
+                   value="{{ form_data.timestamp_seconds if form_data else '' }}"
+                   placeholder="e.g. 45 for 0:45"
+                   required>
+            <p style="font-size: 0.9em; color: #666;">Tip: pause the video above and note the time</p>
+        </div>
+
+        <!-- Question type -- short answer or multiple choice -->
+        <div>
+            <label>Question Type:</label>
+            <label>
+                <input type="radio"
+                       name="question_type"
+                       value="short_answer"
+                       {% if not form_data or form_data.question_type == 'short_answer' %}checked{% endif %}>
+                Short Answer
+            </label>
+            <label>
+                <input type="radio"
+                       name="question_type"
+                       value="mcq"
+                       {% if form_data and form_data.question_type == 'mcq' %}checked{% endif %}>
+                Multiple Choice
+            </label>
+        </div>
+
+        <!-- Question text -->
+        <div>
+            <label for="question_text">Question:</label>
+            <textarea id="question_text"
+                      name="question_text"
+                      rows="3"
+                      maxlength="1000"
+                      placeholder="What does...? Why might...? How would..."
+                      required>{{ form_data.question_text if form_data else '' }}</textarea>
+        </div>
+
+        <!-- Correct answer -->
+        <div>
+            <label for="correct_answer">Correct Answer:</label>
+            <input type="text"
+                   id="correct_answer"
+                   name="correct_answer"
+                   maxlength="500"
+                   value="{{ form_data.correct_answer if form_data else '' }}"
+                   placeholder="The answer you're looking for"
+                   required>
+        </div>
+
+        <!-- Feedback for wrong answers -- required because SC4 says feedback must be constructive -->
+        <div>
+            <label for="feedback_text">Feedback (shown when answer is wrong):</label>
+            <textarea id="feedback_text"
+                      name="feedback_text"
+                      rows="3"
+                      maxlength="1000"
+                      placeholder="Think about... Consider that... Remember..."
+                      required>{{ form_data.feedback_text if form_data else '' }}</textarea>
+        </div>
+
+        <!-- MCQ options -- only visible when MCQ is selected -->
+        <div id="mcq-options-container" style="display: none;">
+            <label for="options">MCQ Options (comma-separated):</label>
+            <input type="text"
+                   id="options"
+                   name="options"
+                   value="{{ form_data.options if form_data else '' }}"
+                   placeholder="Option 1, Option 2, Option 3, Option 4">
+            <p style="font-size: 0.9em; color: #666;">The correct answer above must match one of these options exactly</p>
+        </div>
+
+        <button type="submit">Save Question</button>
+    </form>
+</section>
+
+<!-- List of questions already added for this video -->
+<section>
+    <h2>Questions Added ({{ questions|length }})</h2>
+
+    {% if questions %}
+        <ul>
+            {% for question in questions %}
+            <li>
+                [{{ question.timestamp_seconds }}s]
+                {{ question.question_text|truncate(50) }}
+                ({{ question.question_type }})
+            </li>
+            {% endfor %}
+        </ul>
+
+        <!-- Start Session button only appears if there are questions -->
+        <a href="{{ url_for('watch', video_id=video.video_id) }}">
+            <button type="button">Start Session</button>
+        </a>
+    {% else %}
+        <p>No questions yet. Add at least one question above to start a session.</p>
+    {% endif %}
+</section>
+
+<!-- Back to home link -->
+<p><a href="{{ url_for('home') }}">Back to Home</a></p>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Show/hide the MCQ options field based on question type selection
+    const shortAnswerRadio = document.querySelector('input[value="short_answer"]');
+    const mcqRadio = document.querySelector('input[value="mcq"]');
+    const mcqOptionsContainer = document.getElementById('mcq-options-container');
+    const mcqOptionsInput = document.getElementById('options');
+
+    function updateMcqVisibility() {
+        if (mcqRadio.checked) {
+            mcqOptionsContainer.style.display = 'block';
+            mcqOptionsInput.required = true;
+        } else {
+            mcqOptionsContainer.style.display = 'none';
+            mcqOptionsInput.required = false;
+        }
+    }
+
+    // Wire up the event listeners
+    shortAnswerRadio.addEventListener('change', updateMcqVisibility);
+    mcqRadio.addEventListener('change', updateMcqVisibility);
+
+    // Set initial state on page load (in case form was re-rendered with errors)
+    updateMcqVisibility();
+</script>
+{% endblock %}

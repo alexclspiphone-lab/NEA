@@ -140,8 +140,128 @@ def get_video_list():
 
 @app.route('/create/<int:video_id>', methods=['GET', 'POST'])
 def create(video_id):
-    """Question creation page for the given video."""
-    return f'Question creation page for video {video_id}'
+    """
+    Question creation page for the given video.
+    GET: show the video with embedded player and question form
+    POST: validate and save a new question to the database
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Grab the video info so we can show the title and embed the player
+    cursor.execute('SELECT * FROM videos WHERE video_id = ?', (video_id,))
+    video = cursor.fetchone()
+
+    if not video:
+        conn.close()
+        return 'Video not found', 404
+
+    if request.method == 'POST':
+        # Student submitted a question -- time to validate and save
+        timestamp_seconds = request.form.get('timestamp_seconds', '').strip()
+        question_type = request.form.get('question_type', 'short_answer').strip()
+        question_text = request.form.get('question_text', '').strip()
+        correct_answer = request.form.get('correct_answer', '').strip()
+        feedback_text = request.form.get('feedback_text', '').strip()
+        options = request.form.get('options', '').strip()  # only used for MCQs
+
+        # Server-side validation -- can't trust the client
+        errors = []
+
+        # Timestamp must be a non-negative integer
+        if not timestamp_seconds:
+            errors.append('Timestamp is required')
+        else:
+            try:
+                timestamp_seconds = int(timestamp_seconds)
+                if timestamp_seconds < 0:
+                    errors.append('Timestamp cannot be negative')
+            except ValueError:
+                errors.append('Timestamp must be a whole number')
+
+        # Question text is required and shouldn't be too long
+        if not question_text:
+            errors.append('Question text is required')
+        elif len(question_text) > 1000:
+            errors.append('Question text is too long (max 1000 characters)')
+
+        # Correct answer is required
+        if not correct_answer:
+            errors.append('Correct answer is required')
+        elif len(correct_answer) > 500:
+            errors.append('Correct answer is too long (max 500 characters)')
+
+        # Feedback text is required -- this is what makes wrong answers constructive
+        if not feedback_text:
+            errors.append('Feedback text is required')
+        elif len(feedback_text) > 1000:
+            errors.append('Feedback text is too long (max 1000 characters)')
+
+        # Question type must be valid
+        if question_type not in ['short_answer', 'mcq']:
+            errors.append('Invalid question type')
+
+        # If it's an MCQ, validate the options
+        if question_type == 'mcq':
+            if not options:
+                errors.append('MCQ options are required (comma-separated)')
+            else:
+                # Split the options and check them
+                option_list = [opt.strip() for opt in options.split(',')]
+                option_list = [opt for opt in option_list if opt]  # remove empty strings
+
+                if len(option_list) < 2:
+                    errors.append('MCQ needs at least 2 options')
+                elif correct_answer not in option_list:
+                    errors.append('Correct answer must be one of the MCQ options')
+        else:
+            # Short answer questions don't use the options field
+            options = None
+
+        # If we found any problems, re-render the form with the errors
+        if errors:
+            questions = get_questions_for_video(video_id)
+            conn.close()
+            return render_template('create.html', video=video, questions=questions, errors=errors, form_data=request.form)
+
+        # All validation passed -- save to the database
+        # The ? stops SQL injection (this was drilled into us in class)
+        cursor.execute('''
+            INSERT INTO questions (video_id, timestamp_seconds, question_text,
+                                  correct_answer, feedback_text, question_type, options)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (video_id, timestamp_seconds, question_text, correct_answer, feedback_text, question_type, options))
+        conn.commit()
+        conn.close()
+
+        # Redirect back to the same page so they see the updated questions list
+        return redirect(url_for('create', video_id=video_id))
+
+    # GET request -- just show the page with the list of existing questions
+    questions = get_questions_for_video(video_id)
+    conn.close()
+    return render_template('create.html', video=video, questions=questions, errors=None, form_data=None)
+
+
+def get_questions_for_video(video_id):
+    """
+    Get all questions for a video, ordered by when they appear in the video.
+    Returns a list of question rows.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Query from Design 2.2 -- gets questions in timestamp order
+    cursor.execute('''
+        SELECT question_id, timestamp_seconds, question_text, question_type
+        FROM questions
+        WHERE video_id = ?
+        ORDER BY timestamp_seconds ASC
+    ''', (video_id,))
+
+    questions = cursor.fetchall()
+    conn.close()
+    return questions
 
 
 @app.route('/watch/<int:video_id>')
