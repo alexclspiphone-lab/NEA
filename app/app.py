@@ -339,6 +339,113 @@ def api_checkpoints(video_id):
     return jsonify(checkpoints_list)
 
 
+@app.route('/api/submit-answer', methods=['POST'])
+def api_submit_answer():
+    """
+    API endpoint for answer submission and evaluation.
+    Receives JSON: {session_id, question_id, student_answer}
+    Returns JSON: {is_correct, feedback, correct_answer (if wrong), student_answer}
+
+    The evaluation happens here on the server -- we can't have the correct answer
+    sitting in the browser's JavaScript where a student could find it.
+    """
+    # Get the JSON payload from the request
+    data = request.get_json()
+    session_id = data.get('session_id')
+    question_id = data.get('question_id')
+    student_answer = data.get('student_answer', '').strip()
+
+    # Basic validation -- make sure we have all required fields
+    if not session_id or not question_id or not student_answer:
+        return jsonify({'error': 'Missing required fields'}), 400
+
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Fetch the question's correct answer, feedback, and question type
+    cursor.execute('''
+        SELECT correct_answer, feedback_text, question_type
+        FROM questions
+        WHERE question_id = ?
+    ''', (question_id,))
+
+    question = cursor.fetchone()
+
+    if not question:
+        conn.close()
+        return jsonify({'error': 'Question not found'}), 404
+
+    correct_answer = question['correct_answer']
+    feedback_text = question['feedback_text']
+    question_type = question['question_type']
+
+    # Evaluate the answer using the algorithm from Design 2.3
+    if question_type == 'mcq':
+        # MCQ is straightforward -- exact match on the selected option
+        is_correct = (student_answer == correct_answer)
+    else:
+        # Short answer -- normalise both strings before comparing
+        # This handles case differences, trailing spaces, and punctuation
+        cleaned_student = normalise_answer(student_answer)
+        cleaned_correct = normalise_answer(correct_answer)
+        is_correct = (cleaned_student == cleaned_correct)
+
+    # Convert boolean to 0/1 for SQLite
+    is_correct_int = 1 if is_correct else 0
+
+    # Save the answer to the database
+    # The ? stops SQL injection (Mr. Chen was very particular about this)
+    cursor.execute('''
+        INSERT INTO answers (session_id, question_id, student_answer, is_correct)
+        VALUES (?, ?, ?, ?)
+    ''', (session_id, question_id, student_answer, is_correct_int))
+    conn.commit()
+    conn.close()
+
+    # Build the response
+    response = {
+        'is_correct': is_correct,
+        'student_answer': student_answer
+    }
+
+    if is_correct:
+        response['feedback'] = 'Correct!'
+    else:
+        # Wrong answer -- send the constructive feedback and the correct answer
+        response['feedback'] = feedback_text
+        response['correct_answer'] = correct_answer
+
+    return jsonify(response)
+
+
+def normalise_answer(text):
+    """
+    Normalise an answer string for comparison.
+    From Design 2.3 -- this is the string cleanup algorithm.
+
+    Steps:
+    1. Convert to lowercase
+    2. Strip leading/trailing whitespace
+    3. Strip trailing punctuation (.!?,)
+
+    This catches common variations like "Photosynthesis" vs "photosynthesis."
+    or "supply and demand  " vs "supply and demand"
+    """
+    # Step 1: lowercase everything
+    text = text.lower()
+
+    # Step 2: strip leading/trailing whitespace
+    text = text.strip()
+
+    # Step 3: strip trailing punctuation
+    # The pseudocode uses a while loop -- I'll do the same
+    punctuation = '.!?,'
+    while len(text) > 0 and text[-1] in punctuation:
+        text = text[:-1]  # remove the last character
+
+    return text
+
+
 @app.route('/summary/<int:session_id>')
 def summary(session_id):
     """Session summary page after completing all checkpoints."""
