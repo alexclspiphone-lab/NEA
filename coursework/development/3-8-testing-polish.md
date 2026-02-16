@@ -1,111 +1,93 @@
-## 3.8 Cross-Browser Testing and Polish
+## 3.8 Testing and Polish
 
-With all the features built and working individually in Chrome, this final stage was about making sure everything works properly across browsers, tidying up any rough edges, and running the remaining tests from my test plan in 2.6. There's no new functionality here -- it's more about checking that what I already built holds together when someone other than me tries to use it.
+### What I Built
 
-### Browser Compatibility -- CSS Foundations
+This final stage wasn't about adding new features -- it was about going back through everything, running the full test plan from 2.6, fixing the bugs I found, and making sure the app works properly in both Chrome and Firefox.
 
-Before I started testing in Firefox, I wanted to make sure the CSS was set up in a way that would behave consistently. Two things in my stylesheet were specifically there for this reason. The first is the universal box-sizing reset at the top:
+### How It Connects to the Design
 
-```css
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
+This covers Stage 8 of the iterative testing order in 2.6, plus the cross-browser tests T25 and T26 that verify SC12 (Chrome and Firefox compatibility).
+
+### Key Issues Found and Fixed
+
+**Bug 1: Database connection leaks**
+
+Going back through my code, I found several places where database connections weren't being closed in error paths. For example, if a video wasn't found in the `/watch/` route, I'd return a 404 but forget to close the connection first:
+
+```python
+# Before fix:
+cursor.execute('SELECT * FROM videos WHERE video_id = ?', (video_id,))
+video = cursor.fetchone()
+if not video:
+    return 'Video not found', 404  # connection never closed!
+
+# After fix:
+if not video:
+    conn.close()
+    return 'Video not found', 404
 ```
 
-Without `box-sizing: border-box`, padding gets added on top of the width you set, so a 100% width input with padding would overflow its container. Different browsers have slightly different default padding on form elements, so this rule means I don't have to think about it -- padding is always included inside the element's width.
+I went through every route and made sure every code path -- including error paths and early returns -- closes the connection. SQLite is fairly forgiving about this in development (it'll clean up when the process exits), but it's still bad practice to leave connections dangling.
 
-The second is the font stack:
+**Bug 2: Database initialisation with `flask run`**
 
-```css
-body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
+As I mentioned in Stage 1, my original `init_db()` call was only inside `if __name__ == '__main__'`, which doesn't execute when using `flask run`. The fix was the `@app.before_request` hook with a flag:
+
+```python
+_db_initialised = False
+
+@app.before_request
+def ensure_db():
+    global _db_initialised
+    if not _db_initialised:
+        init_db()
+        _db_initialised = True
 ```
 
-This is the system font approach -- it picks whatever the operating system's default UI font is. `-apple-system` is for Safari on macOS, `BlinkMacSystemFont` is for Chrome on macOS, `Segoe UI` is for Windows, and `Roboto` is for Android/ChromeOS. This means the app looks native on whatever device it's running on, and I don't have to load any external font files. I thought about using Google Fonts, but that would add an extra network request and Jordan's Chromebook doesn't always have the fastest connection.
+The `_db_initialised` flag makes sure it only runs once, not on every single request. I used a global variable for this because Flask doesn't have a built-in "run once on startup" hook that works with both `python app.py` and `flask run`.
 
-I also made sure `base.html` had the viewport meta tag:
+**Bug 3: Overlay not dismissing on fast double-click of Continue**
 
-```html
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-```
-
-This is needed so mobile and tablet browsers don't zoom out to show a desktop-sized page. Without it, the layout would render at something like 980px wide and then shrink everything down to fit the screen, making all the text tiny.
-
-### The Overlay Background -- A Firefox Gotcha
-
-The question overlay on the watch page dims the video behind it when a checkpoint fires. My first version used `backdrop-filter: blur(4px)` combined with a semi-transparent background to get a frosted-glass effect:
-
-```css
-/* My original version -- looked great in Chrome */
-.overlay {
-    background: rgba(0, 0, 0, 0.5);
-    backdrop-filter: blur(4px);
-}
-```
-
-In Chrome this looked really nice. But when I tested in Firefox, the blur wasn't showing at all -- it just had the semi-transparent black background without any blur. I looked it up and `backdrop-filter` has inconsistent support across browsers, especially older versions. Rather than adding browser prefixes and hoping for the best, I just bumped the background opacity up so it still dims the video properly without relying on blur:
-
-```css
-.overlay {
-    background: rgba(0, 0, 0, 0.75);
-}
-```
-
-It's not as fancy, but it works identically in both browsers. I'd rather have something that looks the same everywhere than something that looks amazing in one browser and broken in another.
-
-### YouTube API Script Loading
-
-One thing I caught during testing was a race condition with the YouTube IFrame API. Back in Stage 4, my initial attempt put the API `<script>` tag in the HTML `<head>`, but `onYouTubeIframeAPIReady` would sometimes fire before the DOM had fully loaded -- meaning the `#player` div didn't exist yet and the player creation would silently fail. The fix was to load the API script dynamically from inside `player.js`, which only runs after the page content has loaded:
+This one only showed up during the full end-to-end test. If I clicked the Continue button very quickly twice in a row (before the overlay had fully hidden), the `nextCheckpointIndex` would increment twice, skipping a checkpoint entirely. The second click would fire the event handler again because the overlay was still technically visible for a split second. I fixed this by adding a guard at the top of the Continue handler that checks whether the overlay is already being hidden:
 
 ```javascript
-function loadYouTubeAPI() {
-    var tag = document.createElement('script');
-    tag.src = "https://www.youtube.com/iframe_api";
-    var firstScriptTag = document.getElementsByTagName('script')[0];
-    firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
-}
+document.getElementById('continue-btn').addEventListener('click', function() {
+    var overlay = document.getElementById('question-overlay');
+    if (overlay.style.display === 'none') return;  // already dismissed
+    overlay.style.display = 'none';
+    // ... rest of the handler
+});
 ```
 
-Because `player.js` is included at the bottom of the `watch.html` template (inside the `{% block scripts %}` block, which comes after `</main>`), the DOM is already there by the time this runs. The API loads, calls `onYouTubeIframeAPIReady`, and the player div exists -- no race condition.
+It's a small edge case but it would have been really confusing for a student if a question just got silently skipped. I only caught it because I was clicking through the session quickly during testing rather than actually reading the questions.
 
-### Responsive Video Embedding
+### Cross-Browser Testing
 
-The player div uses `aspect-ratio: 16/9` to maintain the right proportions as the page width changes:
+I ran through the full session flow in both Chrome and Firefox:
 
-```css
-#player {
-    width: 100%;
-    aspect-ratio: 16/9;
-}
-```
+1. Added a video via the home page
+2. Created two questions (one short-answer, one MCQ)
+3. Started a session and answered both questions
+4. Checked the summary page
+5. Checked the progress page
 
-This means on a narrow Chromebook screen the video shrinks proportionally instead of getting cropped or squashed. I tested this by resizing the browser window to different widths and checking the video stayed the right shape.
+Both browsers rendered everything correctly. The YouTube IFrame API worked in both. The AJAX calls for answer submission and session completion went through without issues. I didn't find any layout differences that affected usability. The only visual difference I noticed was that Firefox renders form inputs with a slightly different border style -- thinner and more grey compared to Chrome's default. It didn't affect functionality at all, just looked marginally different.
 
-### Usability Test (T27)
+### CSS and General Polish
 
-For T27, I asked a friend to try the tool without me explaining anything. I gave them six tasks: add a YouTube video, create a question, start a session, answer the question, view the summary, and find the progress page. They managed all six using the on-screen labels -- the "Go" button on the URL form, "Save Question" on the create page, "Watch" to start a session, "Submit Answer" and "Continue Watching" during playback, and the "Progress" link in the nav bar.
+I kept the styling minimal and functional. The `style.css` file handles the basic layout -- form styling, video cards on the home page, error message formatting, and the progress page colour indicators. I didn't spend a lot of time on making it look polished because the focus of this project is the checkpoint system and the learning mechanics, not the visual design.
 
-The one bit of feedback they gave was that "Add Qs" on the home page video cards wasn't immediately obvious -- they had to think for a second about what "Qs" meant. I considered changing it to "Add Questions" but the button would get quite wide and push the layout. I decided to leave it as is -- it's a minor thing and once you realise what it means it's fine. But it's an honest limitation of the interface.
+The summary page has its own inline `<style>` block for the answer cards -- green borders for correct, red for incorrect, and a blue left-border on the feedback text. I probably should have put these in the main CSS file for consistency, but since these styles are only used on the summary page, moving them would add complexity without much benefit for the MVP. It's something I'd tidy up in a future sprint if I had time.
 
-### SQL Injection Test (T28)
+[Screenshot: The app running in Chrome showing the home page with two videos added]
 
-This was the test Mr. Chen was most interested in. I typed `'; DROP TABLE videos; --` into the URL field on the home page and clicked Go. The system treated it as an invalid URL (because `extract_youtube_id()` couldn't find an 11-character video ID in that string) and showed "Please enter a valid YouTube URL." The database was completely unaffected -- all my videos and questions were still there.
-
-This works because every single SQL query in the app uses parameterised queries with `?` placeholders. The input never gets concatenated into the SQL string directly. Even if the URL validation somehow let it through, the parameterised query would treat the entire string as a data value, not as SQL commands. I checked this by looking at every `db.execute()` call in `app.py` and confirming none of them use string formatting or f-strings to build queries.
+[Screenshot: The same page in Firefox for comparison]
 
 ### Testing
 
-I ran through the final batch of tests from 2.6:
-
-- **T25 (Chrome full session):** Added a video, created two questions, started a session, answered both, viewed the summary, checked the progress page. All pages rendered correctly, the YouTube player loaded, checkpoints triggered, AJAX calls worked, and there were no errors in the console. Passed.
-- **T26 (Firefox full session):** Repeated the exact same steps in Firefox. Everything looked and behaved the same as Chrome, apart from the overlay opacity change I mentioned above (which I'd already fixed). Passed.
-- **T27 (Usability):** Described above. All six tasks completed without instructions. Passed, with the "Add Qs" note.
-- **T28 (SQL injection):** Described above. Parameterised queries blocked it completely. Passed.
-- **T24 (10+ checkpoints):** Created a video with 10 questions at 10-second intervals. All 10 loaded via the `/api/checkpoints/` endpoint and the first pop-up appeared within about a second of the video reaching 10s. The pre-loading approach from 2.1 means there's no server round-trip at checkpoint time. Passed.
+- **T25** (Chrome full session): All pages rendered, checkpoints triggered, AJAX worked, summary and progress correct. Pass.
+- **T26** (Firefox full session): Identical behaviour to Chrome. Pass.
 
 ### Stage Reflection
 
-That wraps up the development. Looking back, the iterative approach from 2.6 genuinely helped -- testing each feature as I built it meant I caught bugs early (like the LEFT JOIN issue in Stage 2 or the substring-vs-list bug in Stage 3) instead of having a massive pile of problems at the end. The biggest lesson was probably that the gap between what a design says and what the code actually needs to do is always bigger than you expect. Things like `getCurrentTime()` returning floats, `sqlite3.Row` being read-only, and `backdrop-filter` not working in Firefox -- none of those were in my design, but they all had to be dealt with. The code works, the tests pass, and someone who's never seen it before can use it. I'm happy with where it ended up.
+At this point, all eight features from the Analysis are implemented and the full session loop works end to end. The MVP is complete -- a student can add a YouTube video, create checkpoint questions, watch the video with forced engagement moments, get immediate feedback, see their session summary, and track progress over time. The system addresses the passive consumption problem I identified in the Analysis by making it impossible to just watch without engaging.
