@@ -266,8 +266,77 @@ def get_questions_for_video(video_id):
 
 @app.route('/watch/<int:video_id>')
 def watch(video_id):
-    """Video player page with checkpoint system."""
-    return f'Watch page for video {video_id}'
+    """
+    Video player page with checkpoint system.
+    GET: create a new session, fetch video details, render the player page
+    The checkpoint data is loaded via AJAX from /api/checkpoints/ once the page loads
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Grab the video info
+    cursor.execute('SELECT * FROM videos WHERE video_id = ?', (video_id,))
+    video = cursor.fetchone()
+
+    if not video:
+        conn.close()
+        return 'Video not found', 404
+
+    # Count how many questions this video has
+    # If there are no questions, we shouldn't even be here
+    cursor.execute('SELECT COUNT(*) as count FROM questions WHERE video_id = ?', (video_id,))
+    question_count = cursor.fetchone()['count']
+
+    if question_count == 0:
+        conn.close()
+        return 'This video has no questions yet. Add some questions first.', 400
+
+    # Create a new session for this viewing attempt
+    # The ? stops SQL injection (Mr. Chen was very particular about this)
+    cursor.execute('''
+        INSERT INTO sessions (video_id, total_questions, completed)
+        VALUES (?, ?, 0)
+    ''', (video_id, question_count))
+    conn.commit()
+
+    # Get the session_id that was just created
+    session_id = cursor.lastrowid
+    conn.close()
+
+    # Pass the video, session_id, and question count to the template
+    return render_template('watch.html', video=video, session_id=session_id, total_questions=question_count)
+
+
+@app.route('/api/checkpoints/<int:video_id>')
+def api_checkpoints(video_id):
+    """
+    API endpoint that returns all checkpoint data for a video as JSON.
+    This gets called by JavaScript on page load -- the checkpoint algorithm
+    needs all the question data in memory so it can check timestamps without
+    waiting for the server every time.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Query from Design 2.2 -- gets all questions in timestamp order
+    # The ORDER BY is critical because the checkpoint algorithm relies on
+    # questions being in the right sequence
+    cursor.execute('''
+        SELECT question_id, timestamp_seconds, question_text,
+               correct_answer, feedback_text, question_type, options
+        FROM questions
+        WHERE video_id = ?
+        ORDER BY timestamp_seconds ASC
+    ''', (video_id,))
+
+    checkpoints = cursor.fetchall()
+    conn.close()
+
+    # Convert Row objects to dictionaries so jsonify can handle them
+    # Row objects from sqlite3 support dict() conversion
+    checkpoints_list = [dict(row) for row in checkpoints]
+
+    return jsonify(checkpoints_list)
 
 
 @app.route('/summary/<int:session_id>')
