@@ -31,11 +31,11 @@
                         <span class="arrow">→</span>
                         {{ video.latest_percentage }}%
                         {% if video.latest_percentage > video.previous_percentage %}
-                            <span style="color: var(--success);">↑</span>
+                            <span class="trajectory-up">↑ Improved by {{ video.latest_percentage - video.previous_percentage }}%!</span>
                         {% elif video.latest_percentage < video.previous_percentage %}
-                            <span style="color: var(--error);">↓</span>
+                            <span class="trajectory-note">Keep practicing — understanding builds over time.</span>
                         {% else %}
-                            <span style="color: var(--text-secondary);">→</span>
+                            <span class="trajectory-note">Consistent — try focusing on the questions you missed.</span>
                         {% endif %}
                     </p>
                     {% endif %}

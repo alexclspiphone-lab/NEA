@@ -13,6 +13,19 @@
         <p>{{ percentage }}%</p>
     </div>
 
+    <!-- Score-dependent encouraging message -->
+    <div class="score-message">
+        {% if percentage == 100 %}
+            <p>Perfect score! You've shown strong understanding of this content.</p>
+        {% elif percentage >= 70 %}
+            <p>Great work! You've got a solid grasp of the key concepts. Try again to aim for 100%.</p>
+        {% elif percentage >= 50 %}
+            <p>Good effort! You're building understanding. Review the questions you missed and try again.</p>
+        {% else %}
+            <p>You're making a start! Each attempt helps build understanding. Review the feedback below and give it another go.</p>
+        {% endif %}
+    </div>
+
     <!-- Per-question breakdown -->
     <div class="answers-breakdown">
         <h3>Question Breakdown</h3>

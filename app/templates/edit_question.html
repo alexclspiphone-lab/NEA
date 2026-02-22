@@ -82,7 +82,9 @@
 
         <!-- Feedback for wrong answers -->
         <div>
-            <label for="feedback_text">Feedback (shown when answer is wrong)</label>
+            <label for="feedback_text">Feedback (shown when answer is wrong)
+                <span class="tooltip-trigger" data-tooltip="Brief feedback explaining why the correct answer is right. Keep it concise — the worked example provides the detailed explanation.">?</span>
+            </label>
             <textarea id="feedback_text"
                       name="feedback_text"
                       rows="3"
@@ -93,7 +95,9 @@
 
         <!-- Hint for first wrong attempt -->
         <div>
-            <label for="hint_text">Hint (shown after first wrong attempt)</label>
+            <label for="hint_text">Hint (shown after first wrong attempt)
+                <span class="tooltip-trigger" data-tooltip="A good hint guides thinking without giving away the answer. Try: 'Think about what happens when...' or 'Consider the relationship between...'">?</span>
+            </label>
             <textarea id="hint_text"
                       name="hint_text"
                       rows="3"
@@ -104,7 +108,9 @@
 
         <!-- Worked example for second wrong attempt -->
         <div>
-            <label for="worked_example">Worked Example (shown after second wrong attempt)</label>
+            <label for="worked_example">Worked Example (shown after second wrong attempt)
+                <span class="tooltip-trigger" data-tooltip="Show the full solution method step by step. Include reasoning, not just the final answer. This teaches students HOW to think about the problem.">?</span>
+            </label>
             <textarea id="worked_example"
                       name="worked_example"
                       rows="4"

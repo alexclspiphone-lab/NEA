@@ -24,6 +24,9 @@
         {% block content %}{% endblock %}
     </main>
 
+    <!-- Onboarding modal for first-time visitors -->
+    <script src="{{ url_for('static', filename='js/onboarding.js') }}"></script>
+
     {% block scripts %}{% endblock %}
 </body>
 </html>

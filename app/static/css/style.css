@@ -823,6 +823,124 @@ button:disabled:hover,
     border-radius: var(--radius-md);
 }
 
+/* Onboarding modal — first-time user welcome */
+.onboarding-content {
+    max-width: 540px;
+    text-align: left;
+}
+
+.onboarding-steps {
+    margin: var(--space-lg) 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+}
+
+.onboarding-step {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-md);
+}
+
+.step-number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    border-radius: 50%;
+    background: var(--primary);
+    color: white;
+    font-weight: 700;
+    font-size: 1rem;
+}
+
+.onboarding-step p {
+    margin-top: var(--space-xs);
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.onboarding-why {
+    background: var(--primary-light);
+    padding: var(--space-md);
+    border-radius: var(--radius-md);
+    font-size: 0.875rem;
+    margin-bottom: var(--space-lg);
+}
+
+/* Contextual help tooltips — CSS-only, no JS required */
+.tooltip-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--text-secondary);
+    color: white;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: help;
+    margin-left: var(--space-xs);
+    position: relative;
+    vertical-align: middle;
+}
+
+.tooltip-trigger:hover::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--text-primary);
+    color: white;
+    padding: var(--space-sm) var(--space-md);
+    border-radius: var(--radius-md);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    width: 250px;
+    line-height: 1.4;
+    z-index: 1000;
+    box-shadow: var(--shadow-lg);
+    white-space: normal;
+}
+
+.tooltip-trigger:hover::before {
+    content: '';
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 50%;
+    transform: translateX(-50%);
+    border: 6px solid transparent;
+    border-top-color: var(--text-primary);
+    z-index: 1001;
+}
+
+/* Score-dependent encouraging message on summary page */
+.score-message {
+    text-align: center;
+    padding: var(--space-md) var(--space-lg);
+    background: var(--primary-light);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--space-lg);
+    color: var(--text-primary);
+    font-size: 0.9375rem;
+}
+
+/* Trajectory improvement indicators on progress page */
+.trajectory-up {
+    color: var(--success);
+    font-weight: 600;
+}
+
+.trajectory-note {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    font-style: italic;
+}
+
 /* Responsive design — mobile-first approach */
 @media (max-width: 768px) {
     main {
