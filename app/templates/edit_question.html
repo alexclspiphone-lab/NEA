@@ -1,0 +1,160 @@
+{% extends 'base.html' %}
+
+{% block title %}Edit Question - {{ video.title }}{% endblock %}
+
+{% block content %}
+<h1>Edit Question</h1>
+<p>Editing question for: <strong>{{ video.title }}</strong> by {{ video.channel_name }}</p>
+
+<!-- Show any validation errors -->
+{% if errors %}
+<div class="error">
+    <p><strong>Please fix the following errors:</strong></p>
+    <ul>
+        {% for error in errors %}
+        <li>{{ error }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<!-- Edit form -- same structure as create but pre-filled -->
+<section class="form-section">
+    <h2>Edit Question Details</h2>
+
+    <form method="POST" action="{{ url_for('edit_question', question_id=question.question_id) }}">
+        <!-- Timestamp field -->
+        <div>
+            <label for="timestamp_seconds">Timestamp (seconds)</label>
+            <input type="number"
+                   id="timestamp_seconds"
+                   name="timestamp_seconds"
+                   min="0"
+                   value="{{ form_data.timestamp_seconds if form_data else question.timestamp_seconds }}"
+                   placeholder="e.g. 45 for 0:45"
+                   required>
+            <p class="form-help">When should this question appear in the video?</p>
+        </div>
+
+        <!-- Question type radio buttons -->
+        <div>
+            <label>Question Type</label>
+            <div class="radio-group">
+                <label>
+                    <input type="radio"
+                           name="question_type"
+                           value="short_answer"
+                           {% if (form_data and form_data.question_type == 'short_answer') or (not form_data and question.question_type == 'short_answer') %}checked{% endif %}>
+                    Short Answer
+                </label>
+                <label>
+                    <input type="radio"
+                           name="question_type"
+                           value="mcq"
+                           {% if (form_data and form_data.question_type == 'mcq') or (not form_data and question.question_type == 'mcq') %}checked{% endif %}>
+                    Multiple Choice
+                </label>
+            </div>
+        </div>
+
+        <!-- Question text -->
+        <div>
+            <label for="question_text">Question</label>
+            <textarea id="question_text"
+                      name="question_text"
+                      rows="3"
+                      maxlength="1000"
+                      placeholder="What does...? Why might...? How would..."
+                      required>{{ form_data.question_text if form_data else question.question_text }}</textarea>
+        </div>
+
+        <!-- Correct answer -->
+        <div>
+            <label for="correct_answer">Correct Answer</label>
+            <input type="text"
+                   id="correct_answer"
+                   name="correct_answer"
+                   maxlength="500"
+                   value="{{ form_data.correct_answer if form_data else question.correct_answer }}"
+                   placeholder="The answer you're looking for"
+                   required>
+        </div>
+
+        <!-- Feedback for wrong answers -->
+        <div>
+            <label for="feedback_text">Feedback (shown when answer is wrong)</label>
+            <textarea id="feedback_text"
+                      name="feedback_text"
+                      rows="3"
+                      maxlength="1000"
+                      placeholder="Think about... Consider that... Remember..."
+                      required>{{ form_data.feedback_text if form_data else question.feedback_text }}</textarea>
+        </div>
+
+        <!-- Hint for first wrong attempt -->
+        <div>
+            <label for="hint_text">Hint (shown after first wrong attempt)</label>
+            <textarea id="hint_text"
+                      name="hint_text"
+                      rows="3"
+                      maxlength="1000"
+                      placeholder="Try thinking about... Consider what happens when... What if you..."
+                      required>{{ form_data.hint_text if form_data else question.hint_text }}</textarea>
+        </div>
+
+        <!-- Worked example for second wrong attempt -->
+        <div>
+            <label for="worked_example">Worked Example (shown after second wrong attempt)</label>
+            <textarea id="worked_example"
+                      name="worked_example"
+                      rows="4"
+                      maxlength="2000"
+                      placeholder="Step 1: ... Step 2: ... Therefore the answer is..."
+                      required>{{ form_data.worked_example if form_data else question.worked_example }}</textarea>
+        </div>
+
+        <!-- MCQ options (only visible when MCQ is selected) -->
+        <div id="mcq-options-container" style="display: none;">
+            <label for="options">MCQ Options (comma-separated)</label>
+            <input type="text"
+                   id="options"
+                   name="options"
+                   value="{{ form_data.options if form_data else question.options }}"
+                   placeholder="Option 1, Option 2, Option 3, Option 4">
+            <p class="form-help">The correct answer above must match one of these options exactly</p>
+        </div>
+
+        <div style="display: flex; gap: var(--space-sm); margin-top: var(--space-md);">
+            <button type="submit">Save Changes</button>
+            <a href="{{ url_for('create', video_id=video.video_id) }}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Show/hide the MCQ options field based on question type selection
+    const shortAnswerRadio = document.querySelector('input[value="short_answer"]');
+    const mcqRadio = document.querySelector('input[value="mcq"]');
+    const mcqOptionsContainer = document.getElementById('mcq-options-container');
+    const mcqOptionsInput = document.getElementById('options');
+
+    function updateMcqVisibility() {
+        if (mcqRadio.checked) {
+            mcqOptionsContainer.style.display = 'block';
+            mcqOptionsInput.required = true;
+        } else {
+            mcqOptionsContainer.style.display = 'none';
+            mcqOptionsInput.required = false;
+        }
+    }
+
+    // Wire up the event listeners
+    shortAnswerRadio.addEventListener('change', updateMcqVisibility);
+    mcqRadio.addEventListener('change', updateMcqVisibility);
+
+    // Set initial state on page load
+    updateMcqVisibility();
+</script>
+{% endblock %}

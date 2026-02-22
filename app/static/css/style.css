@@ -336,6 +336,14 @@ button:active,
     font-size: 0.875rem;
 }
 
+.btn-danger {
+    background-color: var(--error);
+}
+
+.btn-danger:hover {
+    background-color: #dc2626;
+}
+
 /* Error messages */
 .error {
     background-color: var(--error-light);
@@ -612,6 +620,24 @@ button:active,
 
 .questions-list li:last-child {
     border-bottom: none;
+}
+
+/* Question item layout with edit/delete actions */
+.question-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-md);
+}
+
+.question-info {
+    flex: 1;
+}
+
+.question-actions {
+    display: flex;
+    gap: var(--space-xs);
+    flex-shrink: 0;
 }
 
 /* Watch page — video player layout */

@@ -622,6 +622,210 @@ def summary(session_id):
     return render_template('summary.html', session=session, answers=answers, percentage=percentage)
 
 
+@app.route('/edit-question/<int:question_id>', methods=['GET', 'POST'])
+def edit_question(question_id):
+    """
+    Edit an existing question.
+    GET: fetch the question and pre-populate the form
+    POST: validate and update the question in the database
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Grab the question data first
+    cursor.execute('SELECT * FROM questions WHERE question_id = ?', (question_id,))
+    question = cursor.fetchone()
+
+    if not question:
+        conn.close()
+        return 'Question not found', 404
+
+    # Need the video info for the page header and redirect
+    video_id = question['video_id']
+    cursor.execute('SELECT * FROM videos WHERE video_id = ?', (video_id,))
+    video = cursor.fetchone()
+
+    if request.method == 'POST':
+        # Same validation as the create route -- can't let invalid data through
+        timestamp_seconds = request.form.get('timestamp_seconds', '').strip()
+        question_type = request.form.get('question_type', 'short_answer').strip()
+        question_text = request.form.get('question_text', '').strip()
+        correct_answer = request.form.get('correct_answer', '').strip()
+        feedback_text = request.form.get('feedback_text', '').strip()
+        hint_text = request.form.get('hint_text', '').strip()
+        worked_example = request.form.get('worked_example', '').strip()
+        options = request.form.get('options', '').strip()
+
+        errors = []
+
+        # Validate timestamp
+        if not timestamp_seconds:
+            errors.append('Timestamp is required')
+        else:
+            try:
+                timestamp_seconds = int(timestamp_seconds)
+                if timestamp_seconds < 0:
+                    errors.append('Timestamp cannot be negative')
+            except ValueError:
+                errors.append('Timestamp must be a whole number')
+
+        # Validate question text
+        if not question_text:
+            errors.append('Question text is required')
+        elif len(question_text) > 1000:
+            errors.append('Question text is too long (max 1000 characters)')
+
+        # Validate correct answer
+        if not correct_answer:
+            errors.append('Correct answer is required')
+        elif len(correct_answer) > 500:
+            errors.append('Correct answer is too long (max 500 characters)')
+
+        # Validate feedback text
+        if not feedback_text:
+            errors.append('Feedback text is required')
+        elif len(feedback_text) > 1000:
+            errors.append('Feedback text is too long (max 1000 characters)')
+
+        # Validate hint text
+        if not hint_text:
+            errors.append('Hint text is required')
+        elif len(hint_text) > 1000:
+            errors.append('Hint text is too long (max 1000 characters)')
+
+        # Validate worked example
+        if not worked_example:
+            errors.append('Worked example is required')
+        elif len(worked_example) > 2000:
+            errors.append('Worked example is too long (max 2000 characters)')
+
+        # Validate question type
+        if question_type not in ['short_answer', 'mcq']:
+            errors.append('Invalid question type')
+
+        # Validate MCQ options
+        if question_type == 'mcq':
+            if not options:
+                errors.append('MCQ options are required (comma-separated)')
+            else:
+                option_list = [opt.strip() for opt in options.split(',')]
+                option_list = [opt for opt in option_list if opt]
+
+                if len(option_list) < 2:
+                    errors.append('MCQ needs at least 2 options')
+                elif correct_answer not in option_list:
+                    errors.append('Correct answer must be one of the MCQ options')
+        else:
+            options = None
+
+        # If validation failed, re-render with errors
+        if errors:
+            conn.close()
+            return render_template('edit_question.html', video=video, question=question, errors=errors, form_data=request.form)
+
+        # All good -- update the question in the database
+        cursor.execute('''
+            UPDATE questions
+            SET timestamp_seconds = ?, question_text = ?, correct_answer = ?,
+                feedback_text = ?, hint_text = ?, worked_example = ?,
+                question_type = ?, options = ?
+            WHERE question_id = ?
+        ''', (timestamp_seconds, question_text, correct_answer, feedback_text,
+              hint_text, worked_example, question_type, options, question_id))
+        conn.commit()
+        conn.close()
+
+        # Send them back to the create page to see the updated list
+        return redirect(url_for('create', video_id=video_id))
+
+    # GET request -- show the edit form with pre-filled values
+    conn.close()
+    return render_template('edit_question.html', video=video, question=question, errors=None, form_data=None)
+
+
+@app.route('/delete-question/<int:question_id>', methods=['POST'])
+def delete_question(question_id):
+    """
+    Delete a question and any answers referencing it.
+    POST only -- no GET endpoint since deletion should always be intentional.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Need the video_id for the redirect before we delete the question
+    cursor.execute('SELECT video_id FROM questions WHERE question_id = ?', (question_id,))
+    question = cursor.fetchone()
+
+    if not question:
+        conn.close()
+        return 'Question not found', 404
+
+    video_id = question['video_id']
+
+    # Delete any answers first (foreign key constraint would block otherwise)
+    # Even though CASCADE should handle this, being explicit is safer
+    cursor.execute('DELETE FROM answers WHERE question_id = ?', (question_id,))
+
+    # Now delete the question itself
+    cursor.execute('DELETE FROM questions WHERE question_id = ?', (question_id,))
+    conn.commit()
+    conn.close()
+
+    # Back to the create page
+    return redirect(url_for('create', video_id=video_id))
+
+
+@app.route('/delete-video/<int:video_id>', methods=['POST'])
+def delete_video(video_id):
+    """
+    Delete a video and CASCADE to all related data (questions, sessions, answers).
+    POST only -- deletion should always be intentional and confirmed.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Verify the video exists
+    cursor.execute('SELECT * FROM videos WHERE video_id = ?', (video_id,))
+    video = cursor.fetchone()
+
+    if not video:
+        conn.close()
+        return 'Video not found', 404
+
+    # Delete cascade path: video → questions → answers, video → sessions → answers
+    # Need to manually delete everything because SQLite CASCADE isn't always reliable
+    # Get all question IDs for this video
+    cursor.execute('SELECT question_id FROM questions WHERE video_id = ?', (video_id,))
+    question_ids = [row['question_id'] for row in cursor.fetchall()]
+
+    # Delete all answers for these questions
+    for qid in question_ids:
+        cursor.execute('DELETE FROM answers WHERE question_id = ?', (qid,))
+
+    # Get all session IDs for this video
+    cursor.execute('SELECT session_id FROM sessions WHERE video_id = ?', (video_id,))
+    session_ids = [row['session_id'] for row in cursor.fetchall()]
+
+    # Delete all answers for these sessions
+    for sid in session_ids:
+        cursor.execute('DELETE FROM answers WHERE session_id = ?', (sid,))
+
+    # Now delete sessions
+    cursor.execute('DELETE FROM sessions WHERE video_id = ?', (video_id,))
+
+    # Now delete questions
+    cursor.execute('DELETE FROM questions WHERE video_id = ?', (video_id,))
+
+    # Finally delete the video itself
+    cursor.execute('DELETE FROM videos WHERE video_id = ?', (video_id,))
+
+    conn.commit()
+    conn.close()
+
+    # Back to home page
+    return redirect(url_for('home'))
+
+
 @app.route('/progress')
 def progress():
     """

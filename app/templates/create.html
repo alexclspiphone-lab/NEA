@@ -160,10 +160,18 @@
     {% if questions %}
         <ul>
             {% for question in questions %}
-            <li>
-                <strong>[{{ question.timestamp_seconds }}s]</strong>
-                {{ question.question_text|truncate(60) }}
-                <span style="color: var(--text-secondary); font-size: 0.875rem;">({{ question.question_type }}, 3 feedback stages)</span>
+            <li class="question-item">
+                <div class="question-info">
+                    <strong>[{{ question.timestamp_seconds }}s]</strong>
+                    {{ question.question_text|truncate(60) }}
+                    <span style="color: var(--text-secondary); font-size: 0.875rem;">({{ question.question_type }}, 3 feedback stages)</span>
+                </div>
+                <div class="question-actions">
+                    <a href="{{ url_for('edit_question', question_id=question.question_id) }}" class="btn btn-small btn-secondary">Edit</a>
+                    <form method="POST" action="{{ url_for('delete_question', question_id=question.question_id) }}" style="display:inline;" onsubmit="return confirm('Delete this question? This cannot be undone.')">
+                        <button type="submit" class="btn btn-small btn-danger">Delete</button>
+                    </form>
+                </div>
             </li>
             {% endfor %}
         </ul>
