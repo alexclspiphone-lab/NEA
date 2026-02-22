@@ -80,6 +80,8 @@ function onPlayerReady(event) {
  * I use >= instead of == for the comparison because the video might skip past the exact
  * timestamp (the check happens every 500ms, so if a checkpoint is at 60.0 seconds, the check
  * might fire at 59.8 and then again at 60.3, missing 60.0 completely).
+ *
+ * Anti-gaming: Prevents students from seeking past unanswered checkpoints
  */
 function checkForCheckpoint() {
     // If we've already done all the checkpoints, stop checking
@@ -90,6 +92,15 @@ function checkForCheckpoint() {
 
     // Get the current playback position from the YouTube player
     const currentTime = player.getCurrentTime();
+
+    // Anti-gaming measure: prevent skip-ahead
+    // If the student tries to seek past the next checkpoint, snap them back
+    // This stops students from watching ahead and skipping questions
+    const maxAllowed = checkpoints[nextCheckpointIndex].timestamp_seconds;
+    if (currentTime > maxAllowed + 2) {  // 2-second grace period to avoid false triggers from buffering
+        player.seekTo(maxAllowed - 1, true);
+        return;  // don't check for checkpoint this time -- just snap back
+    }
 
     // Get the next checkpoint we're waiting for
     const nextCheckpoint = checkpoints[nextCheckpointIndex];
@@ -112,6 +123,8 @@ function checkForCheckpoint() {
 /**
  * Display the question pop-up for the given checkpoint.
  * The checkpoint object has all the data we need: question_text, question_type, options, etc.
+ *
+ * Anti-gaming: Submit button is disabled for 2 seconds to prevent spam-clicking through questions
  */
 function showQuestion(checkpoint) {
     // Store the current question ID so we can send it with the answer
@@ -158,6 +171,17 @@ function showQuestion(checkpoint) {
             mcqContainer.appendChild(label);
         });
     }
+
+    // Anti-gaming measure: disable submit button for 2 seconds to prevent spam-clicking
+    // This forces students to actually read the question instead of blindly clicking through
+    const submitBtn = document.getElementById('submit-answer-btn');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Wait...';
+
+    setTimeout(() => {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Submit Answer';
+    }, 2000);
 
     // Show the question modal
     document.getElementById('question-modal').style.display = 'block';

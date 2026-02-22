@@ -9,6 +9,7 @@ import re
 import urllib.request
 import json
 import sqlite3
+import random
 from database import init_db, get_db
 
 
@@ -350,6 +351,10 @@ def api_checkpoints(video_id):
     This gets called by JavaScript on page load -- the checkpoint algorithm
     needs all the question data in memory so it can check timestamps without
     waiting for the server every time.
+
+    Anti-gaming measures:
+    - MCQ options are shuffled using Fisher-Yates to prevent students memorising positions
+    - correct_answer is NOT included in the response (prevents console inspection cheating)
     """
     conn = get_db()
     cursor = conn.cursor()
@@ -373,6 +378,32 @@ def api_checkpoints(video_id):
     # Convert Row objects to dictionaries so jsonify can handle them
     # Row objects from sqlite3 support dict() conversion
     checkpoints_list = [dict(row) for row in checkpoints]
+
+    # Apply anti-gaming measures to each checkpoint
+    for checkpoint in checkpoints_list:
+        # Remove correct_answer from the response -- students shouldn't be able to find it
+        # in the browser console. The correct answer is only sent back AFTER they submit
+        # their answer in the /api/submit-answer endpoint
+        del checkpoint['correct_answer']
+
+        # Shuffle MCQ options using Fisher-Yates algorithm to prevent position memorisation
+        # I implemented Fisher-Yates manually instead of using random.shuffle() because
+        # the NEA specification requires demonstrating algorithm knowledge
+        if checkpoint['question_type'] == 'mcq' and checkpoint['options']:
+            options = [o.strip() for o in checkpoint['options'].split(',')]
+
+            # Fisher-Yates shuffle -- randomise option order on every page load
+            # The algorithm works backwards through the list, swapping each element
+            # with a random element from the remaining unshuffled portion
+            # This is a guaranteed-uniform shuffle -- every permutation is equally likely
+            for i in range(len(options) - 1, 0, -1):
+                # Pick a random index from 0 to i (inclusive)
+                j = random.randint(0, i)
+                # Swap options[i] with options[j]
+                options[i], options[j] = options[j], options[i]
+
+            # Put the shuffled options back as a comma-separated string
+            checkpoint['options'] = ','.join(options)
 
     return jsonify(checkpoints_list)
 
