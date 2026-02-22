@@ -1,14 +1,16 @@
 {% extends 'base.html' %}
 
-{% block title %}Session Complete{% endblock %}
+{% block title %}Session Complete - Active Revision{% endblock %}
 
 {% block content %}
 <div class="summary-container">
     <h1>Session Complete</h1>
+    <p>Nice work practicing with this video. Here's how you did.</p>
 
     <!-- Score display at the top -->
     <div class="score-box">
-        <h2>{{ session.score }} / {{ session.total_questions }} correct ({{ percentage }}%)</h2>
+        <h2>{{ session.score }} / {{ session.total_questions }} correct</h2>
+        <p>{{ percentage }}%</p>
     </div>
 
     <!-- Per-question breakdown -->
@@ -23,18 +25,18 @@
                 <span class="question-text">{{ answer.question_text }}</span>
             </div>
 
-            <!-- Student's answer -->
+            <!-- Student's answer and result -->
             <div class="answer-content">
                 <p><strong>Your answer:</strong> "{{ answer.student_answer }}"</p>
 
                 <!-- Show correct/incorrect indicator -->
                 {% if answer.is_correct %}
-                    <p class="result correct-result">Correct</p>
+                    <p class="result correct-result">✓ Correct</p>
                 {% else %}
-                    <p class="result incorrect-result">Incorrect</p>
+                    <p class="result incorrect-result">✗ Incorrect</p>
                     <!-- Show correct answer and feedback for wrong answers -->
                     <p><strong>Correct answer:</strong> "{{ answer.correct_answer }}"</p>
-                    <p class="feedback-text">{{ answer.feedback_text }}</p>
+                    <div class="feedback-text">{{ answer.feedback_text }}</div>
                 {% endif %}
             </div>
         </div>
@@ -43,125 +45,9 @@
 
     <!-- Action buttons at the bottom -->
     <div class="action-buttons">
-        <a href="{{ url_for('watch', video_id=session.video_id) }}" class="btn btn-primary">Watch Again</a>
+        <a href="{{ url_for('watch', video_id=session.video_id) }}" class="btn">Watch Again</a>
         <a href="{{ url_for('progress') }}" class="btn btn-secondary">View Progress</a>
         <a href="{{ url_for('home') }}" class="btn btn-secondary">Home</a>
     </div>
 </div>
-
-<style>
-/* Minimal functional styling for the summary page */
-.summary-container {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 20px;
-}
-
-.score-box {
-    background-color: #f5f5f5;
-    border: 2px solid #333;
-    border-radius: 8px;
-    padding: 20px;
-    text-align: center;
-    margin-bottom: 30px;
-}
-
-.score-box h2 {
-    margin: 0;
-}
-
-.answers-breakdown {
-    margin-bottom: 30px;
-}
-
-.answer-card {
-    border: 2px solid #ddd;
-    border-radius: 8px;
-    padding: 15px;
-    margin-bottom: 15px;
-}
-
-.answer-card.correct {
-    border-color: #4CAF50;
-    background-color: #f1f8f4;
-}
-
-.answer-card.incorrect {
-    border-color: #f44336;
-    background-color: #fef1f0;
-}
-
-.answer-header {
-    margin-bottom: 10px;
-}
-
-.timestamp {
-    font-weight: bold;
-    color: #666;
-}
-
-.question-text {
-    margin-left: 10px;
-}
-
-.answer-content {
-    margin-top: 10px;
-}
-
-.result {
-    font-weight: bold;
-    margin: 10px 0;
-}
-
-.correct-result {
-    color: #4CAF50;
-}
-
-.incorrect-result {
-    color: #f44336;
-}
-
-.feedback-text {
-    margin-top: 10px;
-    padding: 10px;
-    background-color: #fff;
-    border-left: 3px solid #2196F3;
-    font-style: italic;
-}
-
-.action-buttons {
-    display: flex;
-    gap: 10px;
-    justify-content: center;
-    margin-top: 30px;
-}
-
-.btn {
-    padding: 12px 24px;
-    border: none;
-    border-radius: 5px;
-    text-decoration: none;
-    font-size: 16px;
-    cursor: pointer;
-    display: inline-block;
-}
-
-.btn-primary {
-    background-color: #4CAF50;
-    color: white;
-}
-
-.btn-primary:hover {
-    background-color: #45a049;
-}
-
-.btn-secondary {
-    background-color: #666;
-    color: white;
-}
-
-.btn-secondary:hover {
-    background-color: #555;
-}
-</style>
 {% endblock %}

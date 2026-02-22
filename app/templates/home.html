@@ -1,27 +1,28 @@
 {% extends 'base.html' %}
 
-{% block title %}Home - Video Learning Tool{% endblock %}
+{% block title %}Home - Active Revision{% endblock %}
 
 {% block content %}
-<h1>Video Learning Tool</h1>
+<h1>Active Revision</h1>
+<p>Turn passive watching into active learning. Add a YouTube video, set checkpoints, and test your understanding as you go.</p>
 
-<!-- URL submission form -- the main action on this page -->
-<section>
-    <p>Paste a YouTube video URL to start an active revision session</p>
+<!-- URL submission form at the top -->
+<section class="form-section">
+    <h2>Add a New Video</h2>
 
     <form method="POST" action="{{ url_for('home') }}">
-        <label for="video_url">YouTube URL:</label>
+        <label for="video_url">YouTube URL</label>
         <input type="text"
                id="video_url"
                name="video_url"
                placeholder="https://youtube.com/watch?v=..."
                required>
-        <button type="submit">Go</button>
+        <button type="submit">Add Video</button>
     </form>
 
     <!-- Show error message if URL validation failed -->
     {% if error %}
-    <p class="error">{{ error }}</p>
+    <div class="error">{{ error }}</div>
     {% endif %}
 </section>
 
@@ -30,26 +31,39 @@
     <h2>Your Videos</h2>
 
     {% if videos %}
-        <!-- Loop through each video and show its details -->
-        {% for video in videos %}
-        <div class="video-card">
-            <h3>{{ video.title }}</h3>
-            <p>by {{ video.channel_name }}</p>
+        <div class="video-grid">
+            {% for video in videos %}
+            <div class="video-card">
+                <!-- YouTube thumbnail using standard URL pattern -->
+                <img src="https://img.youtube.com/vi/{{ video.youtube_id }}/mqdefault.jpg"
+                     alt="{{ video.title }} thumbnail"
+                     class="video-thumbnail">
 
-            <!-- Show score if they've attempted it, otherwise "Not attempted" -->
-            {% if video.best_score is not none %}
-            <p>Best score: {{ video.best_score }}/{{ video.total_questions }} ({{ (video.best_score / video.total_questions * 100)|round|int }}%)</p>
-            {% else %}
-            <p>Not attempted</p>
-            {% endif %}
+                <div class="video-card-content">
+                    <h3>{{ video.title }}</h3>
+                    <p class="channel-name">{{ video.channel_name }}</p>
 
-            <!-- Links to watch or add questions -->
-            <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn">Watch</a>
-            <a href="{{ url_for('create', video_id=video.video_id) }}" class="btn">Add Questions</a>
+                    <!-- Show score if attempted, otherwise "Not attempted yet" -->
+                    {% if video.best_score is not none %}
+                    <p class="score">Best: {{ video.best_score }}/{{ video.total_questions }} ({{ (video.best_score / video.total_questions * 100)|round|int }}%)</p>
+                    {% else %}
+                    <p class="score">Not attempted yet</p>
+                    {% endif %}
+
+                    <div class="video-card-actions">
+                        <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn btn-small">Watch</a>
+                        <a href="{{ url_for('create', video_id=video.video_id) }}" class="btn btn-small btn-secondary">Add Questions</a>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
         </div>
-        {% endfor %}
     {% else %}
-        <p>No videos added yet. Paste a YouTube URL above to get started.</p>
+        <!-- Empty state with supportive messaging -->
+        <div class="empty-state">
+            <h2>No videos yet</h2>
+            <p>Add your first video above to start creating active revision sessions. Find a YouTube video that explains something you're learning, paste the link, and you'll be able to add questions at key moments.</p>
+        </div>
     {% endif %}
 </section>
 {% endblock %}

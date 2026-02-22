@@ -222,7 +222,7 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
         if (data.is_correct) {
             // Correct answer -- show green success message
             feedbackContent.innerHTML = `
-                <p style="color: #4CAF50; font-weight: bold;">Correct!</p>
+                <p class="feedback-correct">Correct!</p>
                 <p>Your answer: "${data.student_answer}"</p>
             `;
             // Show Continue button, hide Try Again
@@ -231,11 +231,11 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
         } else if (data.can_retry) {
             // First wrong answer -- show hint, allow retry
             feedbackContent.innerHTML = `
-                <p style="color: #f44336; font-weight: bold;">Not quite.</p>
+                <p class="feedback-incorrect">Not quite.</p>
                 <p>Your answer: "${data.student_answer}"</p>
-                <p style="margin-top: 15px; padding: 15px; background: #fff3cd; border-left: 4px solid #ffc107; border-radius: 4px;">
+                <div class="hint-box">
                     <strong>Hint:</strong> ${data.hint}
-                </p>
+                </div>
             `;
             // Show Try Again button, hide Continue
             document.getElementById('try-again-btn').style.display = 'inline-block';
@@ -243,11 +243,11 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
         } else {
             // Second wrong answer -- show worked example, correct answer, no retry
             feedbackContent.innerHTML = `
-                <p style="color: #f44336; font-weight: bold;">Not quite.</p>
+                <p class="feedback-incorrect">Not quite.</p>
                 <p>Your answer: "${data.student_answer}"</p>
                 <p>Correct answer: "${data.correct_answer}"</p>
-                <p style="margin-top: 15px;">${data.feedback}</p>
-                <div style="margin-top: 15px; padding: 15px; background: #e8f4fd; border-left: 4px solid #2196F3; border-radius: 4px;">
+                <p style="margin-top: var(--space-md);">${data.feedback}</p>
+                <div class="worked-example-box">
                     <strong>Worked Example:</strong><br>${data.worked_example}
                 </div>
             `;
@@ -347,11 +347,7 @@ function buildCheckpointTimeline() {
     checkpoints.forEach((checkpoint, index) => {
         const dot = document.createElement('div');
         dot.id = `checkpoint-dot-${index}`;
-        dot.style.width = '20px';
-        dot.style.height = '20px';
-        dot.style.borderRadius = '50%';
-        dot.style.border = '2px solid #333';
-        dot.style.backgroundColor = 'white';  // empty by default
+        dot.className = 'checkpoint-dot';
         dot.title = `${checkpoint.timestamp_seconds}s: ${checkpoint.question_text.substring(0, 30)}...`;
 
         timeline.appendChild(dot);
@@ -365,6 +361,6 @@ function buildCheckpointTimeline() {
 function markCheckpointComplete(index) {
     const dot = document.getElementById(`checkpoint-dot-${index}`);
     if (dot) {
-        dot.style.backgroundColor = '#4CAF50';  // green fill
+        dot.classList.add('completed');
     }
 }

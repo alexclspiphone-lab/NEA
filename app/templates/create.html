@@ -3,14 +3,12 @@
 {% block title %}Add Questions - {{ video.title }}{% endblock %}
 
 {% block content %}
-<h1>Creating questions for: "{{ video.title }}"</h1>
-<p>by {{ video.channel_name }}</p>
+<h1>Add Questions</h1>
+<p>Creating questions for: <strong>{{ video.title }}</strong> by {{ video.channel_name }}</p>
 
 <!-- Embedded YouTube player so you can watch and pick timestamps -->
-<div>
+<div class="youtube-player-container">
     <iframe id="youtube-player"
-            width="640"
-            height="360"
             src="https://www.youtube.com/embed/{{ video.youtube_id }}"
             frameborder="0"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -30,115 +28,132 @@
 </div>
 {% endif %}
 
-<!-- Question creation form -->
-<section>
-    <h2>Add a Question</h2>
+<!-- Two-column layout: form on left, tips on right -->
+<div class="create-layout">
+    <!-- Question creation form -->
+    <section class="form-section">
+        <h2>Add a Question</h2>
 
-    <form method="POST" action="{{ url_for('create', video_id=video.video_id) }}">
-        <!-- Timestamp field -- when in the video this question triggers -->
-        <div>
-            <label for="timestamp_seconds">Timestamp (seconds):</label>
-            <input type="number"
-                   id="timestamp_seconds"
-                   name="timestamp_seconds"
-                   min="0"
-                   value="{{ form_data.timestamp_seconds if form_data else '' }}"
-                   placeholder="e.g. 45 for 0:45"
-                   required>
-            <p style="font-size: 0.9em; color: #666;">Tip: pause the video above and note the time</p>
-        </div>
+        <form method="POST" action="{{ url_for('create', video_id=video.video_id) }}">
+            <!-- Timestamp field -->
+            <div>
+                <label for="timestamp_seconds">Timestamp (seconds)</label>
+                <input type="number"
+                       id="timestamp_seconds"
+                       name="timestamp_seconds"
+                       min="0"
+                       value="{{ form_data.timestamp_seconds if form_data else '' }}"
+                       placeholder="e.g. 45 for 0:45"
+                       required>
+                <p class="form-help">Pause the video above and note the time when you want the question to appear</p>
+            </div>
 
-        <!-- Question type -- short answer or multiple choice -->
-        <div>
-            <label>Question Type:</label>
-            <label>
-                <input type="radio"
-                       name="question_type"
-                       value="short_answer"
-                       {% if not form_data or form_data.question_type == 'short_answer' %}checked{% endif %}>
-                Short Answer
-            </label>
-            <label>
-                <input type="radio"
-                       name="question_type"
-                       value="mcq"
-                       {% if form_data and form_data.question_type == 'mcq' %}checked{% endif %}>
-                Multiple Choice
-            </label>
-        </div>
+            <!-- Question type radio buttons -->
+            <div>
+                <label>Question Type</label>
+                <div class="radio-group">
+                    <label>
+                        <input type="radio"
+                               name="question_type"
+                               value="short_answer"
+                               {% if not form_data or form_data.question_type == 'short_answer' %}checked{% endif %}>
+                        Short Answer
+                    </label>
+                    <label>
+                        <input type="radio"
+                               name="question_type"
+                               value="mcq"
+                               {% if form_data and form_data.question_type == 'mcq' %}checked{% endif %}>
+                        Multiple Choice
+                    </label>
+                </div>
+            </div>
 
-        <!-- Question text -->
-        <div>
-            <label for="question_text">Question:</label>
-            <textarea id="question_text"
-                      name="question_text"
-                      rows="3"
-                      maxlength="1000"
-                      placeholder="What does...? Why might...? How would..."
-                      required>{{ form_data.question_text if form_data else '' }}</textarea>
-        </div>
+            <!-- Question text -->
+            <div>
+                <label for="question_text">Question</label>
+                <textarea id="question_text"
+                          name="question_text"
+                          rows="3"
+                          maxlength="1000"
+                          placeholder="What does...? Why might...? How would..."
+                          required>{{ form_data.question_text if form_data else '' }}</textarea>
+            </div>
 
-        <!-- Correct answer -->
-        <div>
-            <label for="correct_answer">Correct Answer:</label>
-            <input type="text"
-                   id="correct_answer"
-                   name="correct_answer"
-                   maxlength="500"
-                   value="{{ form_data.correct_answer if form_data else '' }}"
-                   placeholder="The answer you're looking for"
-                   required>
-        </div>
+            <!-- Correct answer -->
+            <div>
+                <label for="correct_answer">Correct Answer</label>
+                <input type="text"
+                       id="correct_answer"
+                       name="correct_answer"
+                       maxlength="500"
+                       value="{{ form_data.correct_answer if form_data else '' }}"
+                       placeholder="The answer you're looking for"
+                       required>
+            </div>
 
-        <!-- Feedback for wrong answers -- required because SC4 says feedback must be constructive -->
-        <div>
-            <label for="feedback_text">Feedback (shown when answer is wrong):</label>
-            <textarea id="feedback_text"
-                      name="feedback_text"
-                      rows="3"
-                      maxlength="1000"
-                      placeholder="Think about... Consider that... Remember..."
-                      required>{{ form_data.feedback_text if form_data else '' }}</textarea>
-        </div>
+            <!-- Feedback for wrong answers -->
+            <div>
+                <label for="feedback_text">Feedback (shown when answer is wrong)</label>
+                <textarea id="feedback_text"
+                          name="feedback_text"
+                          rows="3"
+                          maxlength="1000"
+                          placeholder="Think about... Consider that... Remember..."
+                          required>{{ form_data.feedback_text if form_data else '' }}</textarea>
+            </div>
 
-        <!-- Hint for first wrong attempt -- helps students without giving away the answer -->
-        <div>
-            <label for="hint_text">Hint (shown after first wrong attempt):</label>
-            <textarea id="hint_text"
-                      name="hint_text"
-                      rows="3"
-                      maxlength="1000"
-                      placeholder="Try thinking about... Consider what happens when... What if you..."
-                      required>{{ form_data.hint_text if form_data else '' }}</textarea>
-        </div>
+            <!-- Hint for first wrong attempt -->
+            <div>
+                <label for="hint_text">Hint (shown after first wrong attempt)</label>
+                <textarea id="hint_text"
+                          name="hint_text"
+                          rows="3"
+                          maxlength="1000"
+                          placeholder="Try thinking about... Consider what happens when... What if you..."
+                          required>{{ form_data.hint_text if form_data else '' }}</textarea>
+            </div>
 
-        <!-- Worked example for second wrong attempt -- scaffolds the full solution -->
-        <div>
-            <label for="worked_example">Worked Example (shown after second wrong attempt):</label>
-            <textarea id="worked_example"
-                      name="worked_example"
-                      rows="4"
-                      maxlength="2000"
-                      placeholder="Step 1: ... Step 2: ... Therefore the answer is..."
-                      required>{{ form_data.worked_example if form_data else '' }}</textarea>
-        </div>
+            <!-- Worked example for second wrong attempt -->
+            <div>
+                <label for="worked_example">Worked Example (shown after second wrong attempt)</label>
+                <textarea id="worked_example"
+                          name="worked_example"
+                          rows="4"
+                          maxlength="2000"
+                          placeholder="Step 1: ... Step 2: ... Therefore the answer is..."
+                          required>{{ form_data.worked_example if form_data else '' }}</textarea>
+            </div>
 
-        <!-- MCQ options -- only visible when MCQ is selected -->
-        <div id="mcq-options-container" style="display: none;">
-            <label for="options">MCQ Options (comma-separated):</label>
-            <input type="text"
-                   id="options"
-                   name="options"
-                   value="{{ form_data.options if form_data else '' }}"
-                   placeholder="Option 1, Option 2, Option 3, Option 4">
-            <p style="font-size: 0.9em; color: #666;">The correct answer above must match one of these options exactly</p>
-        </div>
+            <!-- MCQ options (only visible when MCQ is selected) -->
+            <div id="mcq-options-container" style="display: none;">
+                <label for="options">MCQ Options (comma-separated)</label>
+                <input type="text"
+                       id="options"
+                       name="options"
+                       value="{{ form_data.options if form_data else '' }}"
+                       placeholder="Option 1, Option 2, Option 3, Option 4">
+                <p class="form-help">The correct answer above must match one of these options exactly</p>
+            </div>
 
-        <button type="submit">Save Question</button>
-    </form>
-</section>
+            <button type="submit">Save Question</button>
+        </form>
+    </section>
 
-<!-- List of questions already added for this video -->
+    <!-- Tips panel (sticky on desktop) -->
+    <aside class="tips-panel">
+        <h3>Tips for Good Questions</h3>
+        <ul>
+            <li><strong>Test understanding,</strong> not just recall. Ask "why" and "how" questions.</li>
+            <li><strong>Be specific.</strong> Vague questions get vague answers.</li>
+            <li><strong>Hint should guide,</strong> not give away the answer completely.</li>
+            <li><strong>Worked examples</strong> should show the full reasoning step-by-step.</li>
+            <li><strong>Place checkpoints</strong> after key concepts are explained, not mid-sentence.</li>
+        </ul>
+    </aside>
+</div>
+
+<!-- List of questions already added -->
 <section class="questions-list">
     <h2>Questions Added ({{ questions|length }})</h2>
 
@@ -146,22 +161,21 @@
         <ul>
             {% for question in questions %}
             <li>
-                [{{ question.timestamp_seconds }}s]
-                {{ question.question_text|truncate(50) }}
-                ({{ question.question_type }}, 3 feedback stages)
+                <strong>[{{ question.timestamp_seconds }}s]</strong>
+                {{ question.question_text|truncate(60) }}
+                <span style="color: var(--text-secondary); font-size: 0.875rem;">({{ question.question_type }}, 3 feedback stages)</span>
             </li>
             {% endfor %}
         </ul>
 
         <!-- Start Session button only appears if there are questions -->
-        <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn">Start Session</a>
+        <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn" style="margin-top: var(--space-md);">Start Session</a>
     {% else %}
-        <p>No questions yet. Add at least one question above to start a session.</p>
+        <p style="color: var(--text-secondary);">No questions yet. Add at least one question above to start a session.</p>
     {% endif %}
 </section>
 
-<!-- Back to home link -->
-<p><a href="{{ url_for('home') }}">Back to Home</a></p>
+<p style="margin-top: var(--space-lg);"><a href="{{ url_for('home') }}">← Back to Home</a></p>
 {% endblock %}
 
 {% block scripts %}
@@ -186,7 +200,7 @@
     shortAnswerRadio.addEventListener('change', updateMcqVisibility);
     mcqRadio.addEventListener('change', updateMcqVisibility);
 
-    // Set initial state on page load (in case form was re-rendered with errors)
+    // Set initial state on page load
     updateMcqVisibility();
 </script>
 {% endblock %}

@@ -1,41 +1,61 @@
 {% extends "base.html" %}
 
-{% block title %}Progress - Video Learning System{% endblock %}
+{% block title %}Progress - Active Revision{% endblock %}
 
 {% block content %}
-<div class="progress-page">
-    <h1>Your Progress</h1>
+<h1>Your Progress</h1>
+<p>Videos are sorted by weakest performance first, so you can focus on what needs the most work.</p>
 
-    {% if not progress_data %}
-        <p class="empty-state">No completed sessions yet. Start by <a href="{{ url_for('home') }}">adding a video</a> on the home page.</p>
-    {% else %}
-        <div class="progress-list">
-            {% for video in progress_data %}
-                <div class="video-progress">
-                    <h2>{{ video.title }}</h2>
+{% if not progress_data %}
+    <!-- Empty state with supportive messaging -->
+    <div class="empty-state">
+        <h2>No sessions yet</h2>
+        <p>Complete a video session to see your progress here. Head to the <a href="{{ url_for('home') }}">home page</a> to add a video and start learning.</p>
+    </div>
+{% else %}
+    <div class="progress-grid">
+        {% for video in progress_data %}
+            <div class="video-progress">
+                <h2>{{ video.title }}</h2>
 
-                    <div class="progress-stats">
-                        <p>Sessions: {{ video.attempts }}</p>
-                        <p>Best: {{ video.best_score }}/{{ video.best_total }} ({{ video.best_percentage }}%)</p>
-                        <p>Latest: {{ video.latest_score }}/{{ video.latest_total }} ({{ video.latest_percentage }}%)</p>
-                    </div>
+                <div class="progress-stats">
+                    <p><strong>Sessions completed:</strong> {{ video.attempts }}</p>
+                    <p><strong>Best score:</strong> {{ video.best_score }}/{{ video.best_total }} ({{ video.best_percentage }}%)</p>
+                    <p><strong>Latest score:</strong> {{ video.latest_score }}/{{ video.latest_total }} ({{ video.latest_percentage }}%)</p>
 
-                    {# Colour indicator based on best percentage #}
-                    {% if video.best_percentage < 50 %}
-                        <p class="progress-indicator needs-work">Needs Work</p>
-                    {% elif video.best_percentage < 80 %}
-                        <p class="progress-indicator getting-there">Getting There</p>
-                    {% else %}
-                        <p class="progress-indicator strong">Strong</p>
+                    <!-- Trajectory indicator showing improvement/decline -->
+                    {% if video.attempts > 1 %}
+                    <p class="progress-trajectory">
+                        <strong>Trajectory:</strong>
+                        {{ video.previous_percentage }}%
+                        <span class="arrow">→</span>
+                        {{ video.latest_percentage }}%
+                        {% if video.latest_percentage > video.previous_percentage %}
+                            <span style="color: var(--success);">↑</span>
+                        {% elif video.latest_percentage < video.previous_percentage %}
+                            <span style="color: var(--error);">↓</span>
+                        {% else %}
+                            <span style="color: var(--text-secondary);">→</span>
+                        {% endif %}
+                    </p>
                     {% endif %}
-
-                    <div class="progress-actions">
-                        <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn">Watch Again</a>
-                        <a href="{{ url_for('create', video_id=video.video_id) }}" class="btn">Add Questions</a>
-                    </div>
                 </div>
-            {% endfor %}
-        </div>
-    {% endif %}
-</div>
+
+                <!-- Supportive progress badge (purple/blue/green, not red) -->
+                {% if video.best_percentage < 50 %}
+                    <p class="progress-indicator building-understanding">Building Understanding</p>
+                {% elif video.best_percentage < 80 %}
+                    <p class="progress-indicator making-progress">Making Progress</p>
+                {% else %}
+                    <p class="progress-indicator well-understood">Well Understood</p>
+                {% endif %}
+
+                <div class="progress-actions">
+                    <a href="{{ url_for('watch', video_id=video.video_id) }}" class="btn btn-small">Watch Again</a>
+                    <a href="{{ url_for('create', video_id=video.video_id) }}" class="btn btn-small btn-secondary">Add Questions</a>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}
 {% endblock %}
