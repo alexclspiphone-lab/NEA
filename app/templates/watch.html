@@ -9,6 +9,15 @@
     <p class="question-counter">Question <span id="question-counter">0</span> of {{ total_questions }}</p>
 </div>
 
+<!-- Preparation window indicator (shown when a checkpoint is approaching) -->
+<div id="preparation-window" class="preparation-window" style="display: none;">
+    <div class="preparation-content">
+        <span class="preparation-text">Question approaching...</span>
+        <div id="preparation-keywords" class="preparation-keywords"></div>
+    </div>
+    <div class="preparation-progress"></div>
+</div>
+
 <!-- YouTube player container -->
 <div class="player-container">
     <div id="player-container"></div>
@@ -65,6 +74,8 @@
     const YOUTUBE_ID = "{{ video.youtube_id }}";
     const TOTAL_QUESTIONS = {{ total_questions }};
     const VIDEO_ID = {{ video.video_id }};
+    // Sprint 4: Transcript segments for preparation window keyword extraction
+    const TRANSCRIPT_SEGMENTS = {{ transcript_segments | tojson | safe }};
 </script>
 {% endblock %}
 

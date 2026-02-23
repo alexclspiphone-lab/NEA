@@ -437,14 +437,19 @@ def api_checkpoints(video_id):
 def api_submit_answer():
     """
     API endpoint for answer submission and evaluation.
-    Receives JSON: {session_id, question_id, student_answer, attempt_number}
-    Returns JSON: {is_correct, feedback, hint (attempt 1), worked_example (attempt 2),
-                   correct_answer (attempt 2), can_retry, can_continue}
+    Receives JSON: {session_id, question_id, student_answer, attempt_number, checkpoint_timestamp (optional)}
+    Returns JSON: {is_correct, feedback, hint (attempt 1), transcript_hint (attempt 1, optional),
+                   worked_example (attempt 2), correct_answer (attempt 2), can_retry, can_continue}
 
     Multi-stage feedback support:
-    - First wrong answer: show feedback + hint, allow retry
+    - First wrong answer: show feedback + hint + transcript hint (if available), allow retry
     - Second wrong answer: show feedback + worked example + correct answer, no retry
     - Correct answer: congratulate and continue
+
+    Sprint 4: Transcript-inferred hints
+    On first wrong answer, if checkpoint_timestamp is provided and transcript is available,
+    fetch the transcript context around that timestamp as an additional hint.
+    This helps students re-read what the video said at that point.
 
     Only the FIRST attempt gets saved to the database -- retries are for learning,
     not scoring. The original answer is what counts for the session score.
@@ -455,6 +460,7 @@ def api_submit_answer():
     question_id = data.get('question_id')
     student_answer = data.get('student_answer', '').strip()
     attempt_number = data.get('attempt_number', 1)  # defaults to 1 for backwards compatibility
+    checkpoint_timestamp = data.get('checkpoint_timestamp')  # optional, for transcript hint
 
     # Basic validation -- make sure we have all required fields
     if not session_id or not question_id or not student_answer:
@@ -463,11 +469,14 @@ def api_submit_answer():
     conn = get_db()
     cursor = conn.cursor()
 
-    # Fetch the question data -- now including hint_text and worked_example for multi-stage feedback
+    # Fetch the question data AND the video's youtube_id (for transcript fetching)
+    # JOIN with videos table so we can get the youtube_id in one query
     cursor.execute('''
-        SELECT correct_answer, feedback_text, hint_text, worked_example, question_type
-        FROM questions
-        WHERE question_id = ?
+        SELECT q.correct_answer, q.feedback_text, q.hint_text, q.worked_example, q.question_type,
+               v.youtube_id
+        FROM questions q
+        JOIN videos v ON q.video_id = v.video_id
+        WHERE q.question_id = ?
     ''', (question_id,))
 
     question = cursor.fetchone()
@@ -481,6 +490,7 @@ def api_submit_answer():
     hint_text = question['hint_text']
     worked_example = question['worked_example']
     question_type = question['question_type']
+    youtube_id = question['youtube_id']  # needed for transcript fetch
 
     # Evaluate the answer using the algorithm from Design 2.3
     if question_type == 'mcq':
@@ -531,6 +541,30 @@ def api_submit_answer():
             response['hint'] = hint_text
             response['can_retry'] = True
             response['can_continue'] = False
+
+            # Sprint 4: Try to add transcript hint if checkpoint_timestamp is provided
+            # This is an optional enhancement -- if it fails, we just skip it gracefully
+            if checkpoint_timestamp is not None:
+                try:
+                    # Fetch the raw transcript for this video
+                    raw_transcript = get_video_transcript(youtube_id)
+
+                    if raw_transcript:
+                        # Normalize it to get the cleaned segments with metadata
+                        normalized_segments = normalize_transcript(raw_transcript)
+
+                        # Extract the transcript hint (±15 seconds around the checkpoint)
+                        transcript_hint = get_transcript_hint(normalized_segments, checkpoint_timestamp)
+
+                        # If we got a hint, include it in the response
+                        if transcript_hint:
+                            response['transcript_hint'] = transcript_hint
+                except Exception as e:
+                    # Transcript fetching can fail for many reasons (no captions, API error, etc.)
+                    # Don't let that crash the whole answer submission -- just log and continue
+                    print(f"Failed to fetch transcript hint: {e}")
+                    # response doesn't get a transcript_hint field, frontend will handle gracefully
+
         else:
             # Second wrong attempt: show worked example + correct answer, no more retries
             # At this point they need to see the full solution to move forward

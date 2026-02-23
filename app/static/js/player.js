@@ -16,6 +16,9 @@ let checkInterval;  // Timer ID for the 500ms polling interval
 let currentQuestionId;  // Which question is currently being answered
 let attemptCount = 0;  // tracks how many times the student has attempted the current question
 
+// Sprint 4: Preparation window state
+let preparationWindowActive = false;  // Track whether the preparation window is currently showing
+
 // Load the YouTube IFrame API
 // This script tag gets inserted dynamically as per the YouTube API docs
 const tag = document.createElement('script');
@@ -68,6 +71,42 @@ function onPlayerReady(event) {
 }
 
 /**
+ * BINARY SEARCH ALGORITHM (from Design 2.3)
+ * Group B specification algorithm -- finds the next upcoming checkpoint efficiently.
+ *
+ * This function takes the sorted checkpoints array and the current playback time,
+ * and returns the INDEX of the next checkpoint that hasn't been reached yet.
+ * The checkpoints are already sorted by timestamp_seconds (from the SQL query),
+ * so binary search works perfectly here.
+ *
+ * Used for the preparation window feature -- we need to know which checkpoint is coming
+ * next so we can show a "question approaching" indicator 10 seconds before it hits.
+ *
+ * Returns -1 if there are no upcoming checkpoints (we've passed them all or answered them all).
+ */
+function findNextCheckpointBinary(checkpoints, currentTime) {
+    let left = 0;
+    let right = checkpoints.length - 1;
+    let result = -1;  // default to "no checkpoint found"
+
+    // Keep narrowing the search space until we find the first checkpoint ahead of currentTime
+    while (left <= right) {
+        const mid = Math.floor((left + right) / 2);
+
+        // If this checkpoint's timestamp is ahead of currentTime, it's a candidate
+        if (checkpoints[mid].timestamp_seconds > currentTime) {
+            result = mid;  // store this as a potential result
+            right = mid - 1;  // but keep looking left for an even earlier one
+        } else {
+            // This checkpoint is at or before currentTime, so look right
+            left = mid + 1;
+        }
+    }
+
+    return result;
+}
+
+/**
  * CHECKPOINT SYNCHRONISATION ALGORITHM (from Design 2.3)
  *
  * This is the specification algorithm -- a linear search through the checkpoints array.
@@ -105,9 +144,34 @@ function checkForCheckpoint() {
     // Get the next checkpoint we're waiting for
     const nextCheckpoint = checkpoints[nextCheckpointIndex];
 
+    // Sprint 4: Check if we're approaching a checkpoint (within 10 seconds)
+    // Use binary search to find the next upcoming checkpoint -- this is the Group B algorithm
+    const binarySearchResult = findNextCheckpointBinary(checkpoints, currentTime);
+
+    // If binary search found an upcoming checkpoint AND it's the same as our linear search cursor
+    // (meaning we haven't answered it yet), check if we're in the 10-second preparation window
+    if (binarySearchResult !== -1 && binarySearchResult === nextCheckpointIndex) {
+        const upcomingCheckpoint = checkpoints[binarySearchResult];
+        const timeUntilCheckpoint = upcomingCheckpoint.timestamp_seconds - currentTime;
+
+        // If we're within 10 seconds of the checkpoint, show the preparation window
+        if (timeUntilCheckpoint <= 10 && timeUntilCheckpoint > 0) {
+            showPreparationWindow(upcomingCheckpoint, timeUntilCheckpoint);
+        } else {
+            // Outside the 10-second window, hide the preparation indicator
+            hidePreparationWindow();
+        }
+    } else {
+        // No upcoming checkpoint or we're past all checkpoints, hide the indicator
+        hidePreparationWindow();
+    }
+
     // Check if we've reached or passed this checkpoint's timestamp
     // Using >= not == because the timer might skip the exact second
     if (currentTime >= nextCheckpoint.timestamp_seconds) {
+        // Hide preparation window since the question is now appearing
+        hidePreparationWindow();
+
         // Pause the video
         player.pauseVideo();
 
@@ -221,8 +285,14 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
     // Increment the attempt counter before sending
     attemptCount++;
 
+    // Get the current checkpoint's timestamp for transcript hint feature
+    // This is needed so the backend can fetch relevant transcript context
+    const currentCheckpoint = checkpoints[nextCheckpointIndex];
+    const checkpointTimestamp = currentCheckpoint ? currentCheckpoint.timestamp_seconds : null;
+
     // Send the answer to Flask for server-side evaluation
     // This prevents students from finding the correct answer in the browser console
+    // Sprint 4: Now includes checkpoint_timestamp for transcript-inferred hints
     fetch('/api/submit-answer', {
         method: 'POST',
         headers: {
@@ -232,7 +302,8 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
             session_id: SESSION_ID,
             question_id: currentQuestionId,
             student_answer: studentAnswer,
-            attempt_number: attemptCount
+            attempt_number: attemptCount,
+            checkpoint_timestamp: checkpointTimestamp
         })
     })
     .then(response => response.json())
@@ -253,14 +324,30 @@ document.getElementById('submit-answer-btn').addEventListener('click', () => {
             document.getElementById('continue-btn').style.display = 'inline-block';
             document.getElementById('try-again-btn').style.display = 'none';
         } else if (data.can_retry) {
-            // First wrong answer -- show hint, allow retry
-            feedbackContent.innerHTML = `
+            // First wrong answer -- show hint (and optional transcript hint), allow retry
+            let feedbackHTML = `
                 <p class="feedback-incorrect">Not quite.</p>
                 <p>Your answer: "${data.student_answer}"</p>
                 <div class="hint-box">
                     <strong>Hint:</strong> ${data.hint}
                 </div>
             `;
+
+            // Sprint 4: If transcript hint is available, show it in a collapsible dropdown
+            // This is the "what the video said" feature -- helps students re-read the context
+            if (data.transcript_hint) {
+                feedbackHTML += `
+                    <details class="transcript-hint-details">
+                        <summary class="transcript-hint-summary">What the video said</summary>
+                        <blockquote class="transcript-hint-quote">
+                            ${data.transcript_hint}
+                        </blockquote>
+                    </details>
+                `;
+            }
+
+            feedbackContent.innerHTML = feedbackHTML;
+
             // Show Try Again button, hide Continue
             document.getElementById('try-again-btn').style.display = 'inline-block';
             document.getElementById('continue-btn').style.display = 'none';
@@ -387,4 +474,109 @@ function markCheckpointComplete(index) {
     if (dot) {
         dot.classList.add('completed');
     }
+}
+
+/**
+ * PREPARATION WINDOW FEATURE (Sprint 4)
+ *
+ * Show a visual indicator when a checkpoint is approaching (within 10 seconds).
+ * Uses binary search to find the next checkpoint, then extracts keywords from the
+ * transcript around that timestamp to give students context about what the question
+ * will be about.
+ *
+ * This helps students mentally prepare for engagement instead of being surprised,
+ * which research shows improves retention (from Analysis 1.5).
+ */
+function showPreparationWindow(checkpoint, timeRemaining) {
+    // Only update the UI if the window wasn't already active -- prevents unnecessary re-renders
+    if (!preparationWindowActive) {
+        preparationWindowActive = true;
+        const preparationDiv = document.getElementById('preparation-window');
+        preparationDiv.style.display = 'block';
+    }
+
+    // Extract keywords from the transcript around this checkpoint's timestamp
+    // If transcript isn't available, just show "Question approaching" with no keywords
+    const keywords = extractKeywordsFromTranscript(checkpoint.timestamp_seconds);
+    const keywordsDiv = document.getElementById('preparation-keywords');
+
+    if (keywords && keywords.length > 0) {
+        // Show the top 3 keywords as small tags
+        keywordsDiv.innerHTML = keywords.slice(0, 3).map(word =>
+            `<span class="keyword-tag">${word}</span>`
+        ).join('');
+    } else {
+        keywordsDiv.innerHTML = '<span class="keyword-tag">Get ready...</span>';
+    }
+
+    // Update the progress bar to show how close we are
+    // As timeRemaining decreases, the bar fills up
+    const progressBar = document.querySelector('.preparation-progress');
+    const fillPercentage = ((10 - timeRemaining) / 10) * 100;
+    progressBar.style.width = `${fillPercentage}%`;
+}
+
+/**
+ * Hide the preparation window when we're no longer in the 10-second window.
+ */
+function hidePreparationWindow() {
+    if (preparationWindowActive) {
+        preparationWindowActive = false;
+        const preparationDiv = document.getElementById('preparation-window');
+        preparationDiv.style.display = 'none';
+    }
+}
+
+/**
+ * Extract keywords from the transcript around a given timestamp.
+ * Simple client-side approach: grab words from segments within ±5 seconds of the timestamp,
+ * filter out common stopwords, and return the most interesting ones.
+ *
+ * Returns an array of keywords, or null if transcript isn't available.
+ */
+function extractKeywordsFromTranscript(timestamp) {
+    // If transcript isn't available, return null
+    if (!TRANSCRIPT_SEGMENTS || TRANSCRIPT_SEGMENTS.length === 0) {
+        return null;
+    }
+
+    // Common stopwords to filter out -- these don't tell students much about the topic
+    const stopwords = new Set([
+        'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for',
+        'of', 'with', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+        'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'should',
+        'could', 'can', 'may', 'might', 'must', 'this', 'that', 'these', 'those',
+        'i', 'you', 'he', 'she', 'it', 'we', 'they', 'what', 'which', 'who',
+        'when', 'where', 'why', 'how', 'so', 'up', 'out', 'if', 'about', 'into',
+        'through', 'during', 'before', 'after', 'above', 'below', 'from', 'by'
+    ]);
+
+    // Collect words from segments near the checkpoint (±5 seconds)
+    const contextWindow = 5;
+    const allWords = [];
+
+    for (const segment of TRANSCRIPT_SEGMENTS) {
+        if (Math.abs(segment.start_seconds - timestamp) <= contextWindow) {
+            // Split the text into words and filter
+            const words = segment.text.toLowerCase()
+                .replace(/[^\w\s]/g, '')  // remove punctuation
+                .split(/\s+/)  // split on whitespace
+                .filter(word => word.length > 3 && !stopwords.has(word));  // filter short words and stopwords
+
+            allWords.push(...words);
+        }
+    }
+
+    // Count word frequency
+    const wordCounts = {};
+    for (const word of allWords) {
+        wordCounts[word] = (wordCounts[word] || 0) + 1;
+    }
+
+    // Sort by frequency and return top words
+    const sortedWords = Object.entries(wordCounts)
+        .sort((a, b) => b[1] - a[1])  // sort by count descending
+        .map(entry => entry[0]);  // extract just the word
+
+    return sortedWords;
 }

@@ -827,6 +827,68 @@ button:disabled:hover,
     font-weight: 500;
 }
 
+/* Sprint 4: Preparation window indicator */
+.preparation-window {
+    background: linear-gradient(135deg, var(--warning-light) 0%, var(--warning) 100%);
+    border-radius: var(--radius-lg);
+    padding: var(--space-md);
+    margin-bottom: var(--space-md);
+    box-shadow: var(--shadow-md);
+    border-left: 4px solid var(--warning);
+    position: relative;
+    overflow: hidden;
+    animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+    0%, 100% {
+        box-shadow: var(--shadow-md);
+    }
+    50% {
+        box-shadow: var(--shadow-lg);
+    }
+}
+
+.preparation-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    position: relative;
+    z-index: 1;
+}
+
+.preparation-text {
+    font-weight: 600;
+    color: var(--text-primary);
+    font-size: 1rem;
+}
+
+.preparation-keywords {
+    display: flex;
+    gap: var(--space-xs);
+    flex-wrap: wrap;
+}
+
+.preparation-keywords .keyword-tag {
+    background-color: rgba(255, 255, 255, 0.8);
+    color: var(--text-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.preparation-progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 4px;
+    background: var(--warning);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    transition: width 0.5s ease-out;
+    z-index: 0;
+}
+
 .player-container {
     background-color: var(--bg-primary);
     border-radius: var(--radius-lg);
@@ -974,6 +1036,52 @@ button:disabled:hover,
     background: var(--primary-light);
     border-left: 4px solid var(--primary);
     border-radius: var(--radius-md);
+}
+
+/* Sprint 4: Transcript hint collapsible dropdown */
+/* "What the video said" -- optional hint showing transcript context around checkpoint */
+.transcript-hint-details {
+    margin-top: var(--space-md);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+.transcript-hint-summary {
+    padding: var(--space-sm) var(--space-md);
+    background: var(--bg-tertiary);
+    cursor: pointer;
+    font-weight: 500;
+    color: var(--text-secondary);
+    user-select: none;
+    transition: background-color var(--transition-fast);
+}
+
+.transcript-hint-summary:hover {
+    background: var(--border);
+}
+
+/* Arrow indicator for collapsed/expanded state */
+.transcript-hint-summary::before {
+    content: '▶';
+    display: inline-block;
+    margin-right: var(--space-xs);
+    transition: transform var(--transition-fast);
+}
+
+details[open] .transcript-hint-summary::before {
+    transform: rotate(90deg);
+}
+
+.transcript-hint-quote {
+    padding: var(--space-md);
+    margin: 0;
+    background: var(--bg-secondary);
+    border-left: 3px solid var(--text-secondary);
+    font-style: italic;
+    color: var(--text-secondary);
+    font-size: 0.95rem;
+    line-height: 1.6;
 }
 
 /* Onboarding modal — first-time user welcome */
