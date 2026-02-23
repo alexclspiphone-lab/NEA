@@ -651,8 +651,13 @@ def normalize_transcript(raw_transcript):
     """
     segments = []
     for segment in raw_transcript:
-        # Split the text into words -- simple space-based splitting works fine for English
-        words = segment['text'].lower().strip().split()
+        # Split the text into words and strip punctuation from each one
+        # Without this, "photosynthesis!" and "photosynthesis" are treated as different words
+        # which messes up density calculations and produces ugly keywords like '"ew!' or 'living.'
+        # Use regex to extract only alphabetic words (strips all punctuation cleanly)
+        # This handles edge cases like "no...no...yes", "don't", "it's", "(ATP)"
+        raw_text = segment['text'].lower().strip()
+        words = re.findall(r'[a-z]+', raw_text)
 
         cleaned = {
             'text': segment['text'].lower().strip(),
@@ -779,7 +784,24 @@ def extract_keywords(words, top_n=3):
         'where', 'them', 'these', 'those', 'does', 'did', 'had',
         'has', 'get', 'got', 'say', 'said', 'need', 'way', 'want',
         'see', 'come', 'make', 'take', 'give', 'our', 'your', 'out',
-        'all', 'one', 'two', 'new', 'first', 'even', 'back', 'only'
+        'all', 'one', 'two', 'new', 'first', 'even', 'back', 'only',
+        'keep', 'watch', 'video', 'talking', 'called', 'another',
+        'kind', 'much', 'many', 'each', 'every', 'most', 'such',
+        'through', 'before', 'after', 'over', 'between', 'under',
+        'again', 'further', 'once', 'here', 'both', 'down', 'same',
+        'little', 'whole', 'still', 'might', 'must', 'part', 'group',
+        'ride', 'dead', 'gross', 'entire', 'goes', 'maybe', 'below',
+        'above', 'played', 'loved', 'hated', 'watching', 'backwards',
+        'forward', 'basically', 'literally', 'pretty', 'stuff',
+        'yeah', 'gonna', 'wanna', 'gotta', 'kinda', 'sorta',
+        'sure', 'means', 'mean', 'time', 'help', 'turn', 'point',
+        'left', 'real', 'used', 'good', 'best', 'long', 'high',
+        'next', 'last', 'just', 'work', 'different', 'important',
+        'think', 'start', 'place', 'great', 'hand', 'number',
+        'either', 'onto', 'ever', 'eaten', 'needs', 'talk', 'talked',
+        'able', 'away', 'done', 'enough', 'found', 'head', 'life',
+        'live', 'open', 'show', 'side', 'small', 'large', 'told',
+        'upon', 'while', 'along', 'began', 'close', 'learn', 'line'
     }
 
     frequency = {}
@@ -813,7 +835,11 @@ def rank_checkpoint_suggestions(windows, boundaries, segments, min_spacing=60, m
     candidates = []
 
     # Score each window position
+    # Skip windows in the first 15 seconds -- that's always intro/greeting, never a good checkpoint
     for window in windows:
+        if window['timestamp'] < 15:
+            continue
+
         score = window['density']
 
         # Bonus points if this window is near a topic boundary
