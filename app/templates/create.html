@@ -7,13 +7,9 @@
 <p>Creating questions for: <strong>{{ video.title }}</strong> by {{ video.channel_name }}</p>
 
 <!-- Embedded YouTube player so you can watch and pick timestamps -->
+<!-- Using IFrame API instead of plain iframe so we can grab the current playback time -->
 <div class="youtube-player-container">
-    <iframe id="youtube-player"
-            src="https://www.youtube.com/embed/{{ video.youtube_id }}"
-            frameborder="0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowfullscreen>
-    </iframe>
+    <div id="youtube-player"></div>
 </div>
 
 <!-- Show any validation errors -->
@@ -231,7 +227,23 @@
 {% endblock %}
 
 {% block scripts %}
+<!-- YouTube IFrame API -- needed so we can grab the current playback time -->
+<script src="https://www.youtube.com/iframe_api"></script>
 <script>
+    // YouTube player reference (set when the API is ready)
+    let createPlayer = null;
+
+    // Called automatically by the YouTube IFrame API when it's loaded
+    function onYouTubeIframeAPIReady() {
+        createPlayer = new YT.Player('youtube-player', {
+            videoId: '{{ video.youtube_id }}',
+            playerVars: {
+                'rel': 0,           // don't show related videos
+                'modestbranding': 1  // minimal YouTube branding
+            }
+        });
+    }
+
     // Show/hide the MCQ options field based on question type selection
     const shortAnswerRadio = document.querySelector('input[value="short_answer"]');
     const mcqRadio = document.querySelector('input[value="mcq"]');
@@ -271,16 +283,27 @@
         }, 1000);
     }
 
-    // Function to use the current video playback time as the timestamp
+    // Grab the current video time and put it in the timestamp field
+    // This is the feature from the user's original request -- makes adding questions way easier
     function useCurrentTime() {
-        const iframe = document.getElementById('youtube-player');
         const timestampField = document.getElementById('timestamp_seconds');
 
-        // Try to get current time from the YouTube player
-        // Note: This requires YouTube IFrame API which might not be loaded on create page
-        // For simplicity, we'll show a message prompting manual entry
-        alert('Pause the video at the moment you want to add a checkpoint, then manually enter the time shown in seconds.');
-        timestampField.focus();
+        if (createPlayer && typeof createPlayer.getCurrentTime === 'function') {
+            // Get the current playback position and round down to whole seconds
+            const currentTime = Math.floor(createPlayer.getCurrentTime());
+            timestampField.value = currentTime;
+            timestampField.focus();
+
+            // Brief highlight so the student notices the value changed
+            timestampField.style.backgroundColor = 'var(--primary-light)';
+            setTimeout(() => {
+                timestampField.style.backgroundColor = '';
+            }, 1000);
+        } else {
+            // Player hasn't loaded yet -- fall back to manual entry
+            alert('Video player is still loading. Try again in a moment, or enter the time manually.');
+            timestampField.focus();
+        }
     }
 </script>
 {% endblock %}
