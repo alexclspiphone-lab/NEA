@@ -765,17 +765,27 @@ def extract_keywords(words, top_n=3):
     This is used for the preparation window -- showing students what's coming up.
     """
     # Common English stopwords -- words that don't carry much meaning
+    # Expanded list because YouTube transcripts have lots of filler ("going to", "let's look at")
     stopwords = {
         'the', 'a', 'an', 'is', 'it', 'in', 'on', 'at', 'to',
         'and', 'or', 'of', 'for', 'so', 'but', 'this', 'that',
         'with', 'you', 'we', 'they', 'are', 'was', 'be', 'have',
-        'do', 'its', 'can', 'will', 'just', 'not', 'what', 'how'
+        'do', 'its', 'can', 'will', 'just', 'not', 'what', 'how',
+        'going', 'about', 'would', 'could', 'should', 'like', 'know',
+        'really', 'thing', 'things', 'actually', 'right', 'look',
+        'lets', "let's", 'okay', 'also', 'well', 'now', 'here',
+        'there', 'then', 'than', 'very', 'been', 'being', 'were',
+        'from', 'into', 'some', 'more', 'other', 'which', 'when',
+        'where', 'them', 'these', 'those', 'does', 'did', 'had',
+        'has', 'get', 'got', 'say', 'said', 'need', 'way', 'want',
+        'see', 'come', 'make', 'take', 'give', 'our', 'your', 'out',
+        'all', 'one', 'two', 'new', 'first', 'even', 'back', 'only'
     }
 
     frequency = {}
     for word in words:
-        # Skip stopwords and very short words (single letters, etc.)
-        if word not in stopwords and len(word) > 2:
+        # Skip stopwords and short words (3 chars or less are almost always filler)
+        if word not in stopwords and len(word) > 3:
             if word in frequency:
                 frequency[word] += 1
             else:
@@ -846,6 +856,25 @@ def rank_checkpoint_suggestions(windows, boundaries, segments, min_spacing=60, m
 
     # Re-sort chronologically for display (makes more sense in the UI)
     suggestions.sort(key=lambda x: x['timestamp'])
+
+    # Normalize confidence scores to 0-100 range so the UI bars show relative differences
+    # Without this, raw density scores cluster around 0.7-0.95 and all bars look the same
+    if len(suggestions) > 1:
+        scores = [s['confidence'] for s in suggestions]
+        min_score = min(scores)
+        max_score = max(scores)
+        score_range = max_score - min_score
+
+        if score_range > 0:
+            for s in suggestions:
+                # Scale to 30-100 range (minimum 30% so even the weakest suggestion has a visible bar)
+                s['confidence'] = 30 + ((s['confidence'] - min_score) / score_range) * 70
+        else:
+            # All scores are identical -- just set them all to 65%
+            for s in suggestions:
+                s['confidence'] = 65
+    elif len(suggestions) == 1:
+        suggestions[0]['confidence'] = 80
 
     return suggestions
 
@@ -1287,5 +1316,5 @@ if __name__ == '__main__':
     init_db()
 
     # Run Flask in debug mode for development
-    # Port 5001 because 5000 is often taken by macOS AirPlay
-    app.run(debug=True, port=5001)
+    # Port 5002 because 5001 was in use
+    app.run(debug=True, port=5002)

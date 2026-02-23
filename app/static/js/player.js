@@ -15,6 +15,7 @@ let nextCheckpointIndex = 0;  // Which checkpoint we're waiting for next (the cu
 let checkInterval;  // Timer ID for the 500ms polling interval
 let currentQuestionId;  // Which question is currently being answered
 let attemptCount = 0;  // tracks how many times the student has attempted the current question
+let questionShowing = false;  // Guard: prevents showQuestion() being called repeatedly while modal is open
 
 // Sprint 4: Preparation window state
 let preparationWindowActive = false;  // Track whether the preparation window is currently showing
@@ -168,7 +169,8 @@ function checkForCheckpoint() {
 
     // Check if we've reached or passed this checkpoint's timestamp
     // Using >= not == because the timer might skip the exact second
-    if (currentTime >= nextCheckpoint.timestamp_seconds) {
+    // The questionShowing guard prevents this from firing repeatedly while the modal is open
+    if (currentTime >= nextCheckpoint.timestamp_seconds && !questionShowing) {
         // Hide preparation window since the question is now appearing
         hidePreparationWindow();
 
@@ -176,6 +178,7 @@ function checkForCheckpoint() {
         player.pauseVideo();
 
         // Show the question pop-up
+        questionShowing = true;
         showQuestion(nextCheckpoint);
 
         // Note: we DON'T increment nextCheckpointIndex here
@@ -415,6 +418,9 @@ document.getElementById('continue-btn').addEventListener('click', () => {
 
     // Mark this checkpoint as completed in the timeline
     markCheckpointComplete(nextCheckpointIndex);
+
+    // Reset the guard so the next checkpoint can trigger
+    questionShowing = false;
 
     // Advance to the next checkpoint
     // This is the key part of the linear search -- the cursor moves forward one step

@@ -45,7 +45,7 @@
                     <span class="keyword-tag">{{ keyword }}</span>
                     {% endfor %}
                 </div>
-                <div class="confidence-bar" style="width: {{ (suggestion.confidence * 100)|int }}%"></div>
+                <div class="confidence-bar" style="width: {{ suggestion.confidence|int }}%"></div>
             </div>
             <button type="button" class="btn btn-small btn-secondary use-suggestion-btn" onclick="useSuggestion({{ suggestion.timestamp }})">Use This</button>
         </div>
