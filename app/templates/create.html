@@ -28,6 +28,41 @@
 </div>
 {% endif %}
 
+<!-- Suggested Checkpoints panel (appears only if transcript analysis found suggestions) -->
+{% if suggestions is defined and suggestions %}
+<section class="suggestions-panel" id="suggestions-panel">
+    <div class="suggestions-header">
+        <div>
+            <h2>Suggested Checkpoints</h2>
+            <p>We analysed this video's transcript and found some good moments for questions:</p>
+        </div>
+        <button type="button" class="btn-close" onclick="document.getElementById('suggestions-panel').style.display='none'" title="Hide suggestions">×</button>
+    </div>
+
+    <div class="suggestions-list">
+        {% for suggestion in suggestions %}
+        <div class="suggestion-item">
+            <span class="timestamp-badge">{{ '%d:%02d' % (suggestion.timestamp // 60, suggestion.timestamp % 60) }}</span>
+            <div class="suggestion-content">
+                <div class="keyword-tags">
+                    {% for keyword in suggestion.keywords %}
+                    <span class="keyword-tag">{{ keyword }}</span>
+                    {% endfor %}
+                </div>
+                <div class="confidence-bar" style="width: {{ (suggestion.confidence * 100)|int }}%"></div>
+            </div>
+            <button type="button" class="btn btn-small btn-secondary use-suggestion-btn" onclick="useSuggestion({{ suggestion.timestamp }})">Use This</button>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% elif suggestions is defined %}
+<!-- Fallback message when no transcript available -->
+<div class="suggestions-fallback">
+    <p>No transcript available for this video — add checkpoints manually below.</p>
+</div>
+{% endif %}
+
 <!-- Two-column layout: form on left, tips on right -->
 <div class="create-layout">
     <!-- Question creation form -->
@@ -38,13 +73,16 @@
             <!-- Timestamp field -->
             <div>
                 <label for="timestamp_seconds">Timestamp (seconds)</label>
-                <input type="number"
-                       id="timestamp_seconds"
-                       name="timestamp_seconds"
-                       min="0"
-                       value="{{ form_data.timestamp_seconds if form_data else '' }}"
-                       placeholder="e.g. 45 for 0:45"
-                       required>
+                <div class="timestamp-input-group">
+                    <input type="number"
+                           id="timestamp_seconds"
+                           name="timestamp_seconds"
+                           min="0"
+                           value="{{ form_data.timestamp_seconds if form_data else '' }}"
+                           placeholder="e.g. 45 for 0:45"
+                           required>
+                    <button type="button" class="btn btn-small btn-secondary" onclick="useCurrentTime()" title="Use current video time">Use Current Time</button>
+                </div>
                 <p class="form-help">Pause the video above and note the time when you want the question to appear</p>
             </div>
 
@@ -216,5 +254,33 @@
 
     // Set initial state on page load
     updateMcqVisibility();
+
+    // Function to auto-fill timestamp when a suggestion is clicked
+    function useSuggestion(timestamp) {
+        const timestampField = document.getElementById('timestamp_seconds');
+        timestampField.value = timestamp;
+
+        // Scroll smoothly to the form
+        timestampField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+        // Brief highlight effect to draw attention
+        timestampField.focus();
+        timestampField.style.backgroundColor = 'var(--primary-light)';
+        setTimeout(() => {
+            timestampField.style.backgroundColor = '';
+        }, 1000);
+    }
+
+    // Function to use the current video playback time as the timestamp
+    function useCurrentTime() {
+        const iframe = document.getElementById('youtube-player');
+        const timestampField = document.getElementById('timestamp_seconds');
+
+        // Try to get current time from the YouTube player
+        // Note: This requires YouTube IFrame API which might not be loaded on create page
+        // For simplicity, we'll show a message prompting manual entry
+        alert('Pause the video at the moment you want to add a checkpoint, then manually enter the time shown in seconds.');
+        timestampField.focus();
+    }
 </script>
 {% endblock %}

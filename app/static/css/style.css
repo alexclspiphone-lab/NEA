@@ -567,6 +567,159 @@ button:disabled:hover,
     flex-wrap: wrap;
 }
 
+/* Suggested Checkpoints panel — transcript intelligence feature */
+.suggestions-panel {
+    background-color: var(--primary-light);
+    border-radius: var(--radius-lg);
+    padding: var(--space-lg);
+    margin-bottom: var(--space-lg);
+    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--primary);
+}
+
+.suggestions-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: var(--space-md);
+}
+
+.suggestions-header h2 {
+    margin-top: 0;
+    margin-bottom: var(--space-xs);
+    font-size: 1.25rem;
+    color: var(--primary);
+}
+
+.suggestions-header p {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.btn-close {
+    background: none;
+    border: none;
+    font-size: 1.75rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    transition: background-color var(--transition-fast), color var(--transition-fast);
+    line-height: 1;
+    box-shadow: none;
+}
+
+.btn-close:hover {
+    background-color: rgba(0, 0, 0, 0.1);
+    color: var(--text-primary);
+    transform: none;
+}
+
+.suggestions-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+
+.suggestion-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    background-color: var(--bg-primary);
+    padding: var(--space-md);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.suggestion-item:hover {
+    box-shadow: var(--shadow-md);
+    transform: translateY(-1px);
+}
+
+.timestamp-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--primary);
+    color: white;
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    font-size: 0.875rem;
+    min-width: 60px;
+    flex-shrink: 0;
+}
+
+.suggestion-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+}
+
+.keyword-tags {
+    display: flex;
+    gap: var(--space-xs);
+    flex-wrap: wrap;
+}
+
+.keyword-tag {
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.confidence-bar {
+    height: 4px;
+    background: linear-gradient(to right, var(--primary), var(--primary-dark));
+    border-radius: 2px;
+    transition: width var(--transition-base);
+}
+
+.use-suggestion-btn {
+    flex-shrink: 0;
+}
+
+.suggestions-fallback {
+    background-color: var(--bg-tertiary);
+    border-left: 4px solid var(--text-secondary);
+    padding: var(--space-md);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--space-lg);
+}
+
+.suggestions-fallback p {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+/* Timestamp input group — combines input with button */
+.timestamp-input-group {
+    display: flex;
+    gap: var(--space-sm);
+    margin-bottom: var(--space-md);
+}
+
+.timestamp-input-group input {
+    flex: 1;
+    margin-bottom: 0;
+}
+
+.timestamp-input-group button {
+    flex-shrink: 0;
+}
+
 /* Question creation page — two-column layout for tips */
 .create-layout {
     display: grid;
@@ -988,6 +1141,27 @@ button:disabled:hover,
     .modal-content {
         width: 95%;
         padding: var(--space-lg);
+    }
+
+    .suggestion-item {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .timestamp-badge {
+        align-self: flex-start;
+    }
+
+    .use-suggestion-btn {
+        width: 100%;
+    }
+
+    .timestamp-input-group {
+        flex-direction: column;
+    }
+
+    .timestamp-input-group button {
+        width: 100%;
     }
 }
 

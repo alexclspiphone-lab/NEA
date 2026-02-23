@@ -10,6 +10,7 @@ import urllib.request
 import json
 import sqlite3
 import random
+from youtube_transcript_api import YouTubeTranscriptApi
 from database import init_db, get_db
 
 
@@ -252,10 +253,11 @@ def create(video_id):
             options = None
 
         # If we found any problems, re-render the form with the errors
+        # Don't re-run transcript analysis on error re-renders -- pass empty suggestions list
         if errors:
             questions = get_questions_for_video(video_id)
             conn.close()
-            return render_template('create.html', video=video, questions=questions, errors=errors, form_data=request.form)
+            return render_template('create.html', video=video, questions=questions, errors=errors, form_data=request.form, suggestions=[])
 
         # All validation passed -- save to the database
         # The ? stops SQL injection (this was drilled into us in class)
@@ -275,7 +277,20 @@ def create(video_id):
     questions = get_questions_for_video(video_id)
     # get_questions_for_video opens and closes its own connection, so close this one now
     conn.close()
-    return render_template('create.html', video=video, questions=questions, errors=None, form_data=None)
+
+    # Sprint 4: Try to fetch transcript and generate checkpoint suggestions
+    # If it fails (no captions, API error, etc.), just fall back to manual mode
+    suggestions = []
+    raw_transcript = get_video_transcript(video['youtube_id'])
+    if raw_transcript:
+        # Run the full transcript analysis pipeline from Design 2.3
+        segments = normalize_transcript(raw_transcript)
+        windows = calculate_density_windows(segments, window_size=5)
+        boundaries = detect_topic_boundaries(segments, windows, shift_threshold=0.3)
+        suggestions = rank_checkpoint_suggestions(windows, boundaries, segments, min_spacing=60, max_suggestions=8)
+        print(f"Generated {len(suggestions)} checkpoint suggestions")
+
+    return render_template('create.html', video=video, questions=questions, errors=None, form_data=None, suggestions=suggestions)
 
 
 def get_questions_for_video(video_id):
@@ -340,8 +355,18 @@ def watch(video_id):
     session_id = cursor.lastrowid
     conn.close()
 
-    # Pass the video, session_id, and question count to the template
-    return render_template('watch.html', video=video, session_id=session_id, total_questions=question_count)
+    # Sprint 4: Fetch transcript for preparation window and transcript hints
+    # If not available, just pass None -- the JS will handle the fallback
+    raw_transcript = get_video_transcript(video['youtube_id'])
+    transcript_segments = None
+    if raw_transcript:
+        transcript_segments = normalize_transcript(raw_transcript)
+        # Convert to JSON-serializable format (set -> list)
+        for segment in transcript_segments:
+            segment['unique_words'] = list(segment['unique_words'])
+
+    # Pass the video, session_id, question count, and transcript to the template
+    return render_template('watch.html', video=video, session_id=session_id, total_questions=question_count, transcript_segments=transcript_segments)
 
 
 @app.route('/api/checkpoints/<int:video_id>')
@@ -544,6 +569,275 @@ def normalise_answer(text):
         text = text[:-1]  # remove the last character
 
     return text
+
+
+# --- TRANSCRIPT INTELLIGENCE FUNCTIONS (Sprint 4 Stage 1) ---
+
+def get_video_transcript(youtube_id):
+    """
+    Fetch the transcript for a YouTube video using the youtube-transcript-api.
+    Returns a list of transcript segments, or None if the transcript isn't available.
+    Each segment has: text, start (seconds), duration.
+
+    This can fail for videos without captions, age-restricted videos, or API errors.
+    When it fails, we just fall back to manual checkpoint creation.
+    """
+    try:
+        # Create an API instance and fetch the transcript
+        # The API returns a FetchedTranscript object which is iterable
+        api = YouTubeTranscriptApi()
+        fetched = api.fetch(youtube_id)
+
+        # Convert to list of dictionaries for easier processing
+        # Each segment is a FetchedTranscriptSnippet with text, start, duration attributes
+        transcript = []
+        for segment in fetched:
+            transcript.append({
+                'text': segment.text,
+                'start': segment.start,
+                'duration': segment.duration
+            })
+
+        print(f"Transcript fetched: {len(transcript)} segments")
+        return transcript
+    except Exception as e:
+        # Could fail for many reasons: no captions, age-restricted, API change, no internet
+        # We don't show errors to the user -- just silently fall back to manual mode
+        print(f"Transcript fetch failed: {e}")
+        return None
+
+
+def normalize_transcript(raw_transcript):
+    """
+    Clean up the raw transcript segments and add metadata for the analysis algorithms.
+    From Design 2.3 -- this adds word_count and unique_words to each segment.
+
+    The unique_words set is what we'll use for the density calculations next.
+    Converting to lowercase here means "Supply" and "supply" count as the same word.
+    """
+    segments = []
+    for segment in raw_transcript:
+        # Split the text into words -- simple space-based splitting works fine for English
+        words = segment['text'].lower().strip().split()
+
+        cleaned = {
+            'text': segment['text'].lower().strip(),
+            'start_seconds': int(segment['start']),  # convert float to int
+            'duration': segment['duration'],
+            'word_count': len(words),
+            'unique_words': set(words)  # set automatically removes duplicates
+        }
+        segments.append(cleaned)
+
+    return segments
+
+
+def calculate_density_windows(segments, window_size=5):
+    """
+    Slide a window across the transcript and calculate vocabulary density for each position.
+    From Design 2.3 -- density = unique words / total words in the window.
+
+    Higher density means more diverse vocabulary, which usually signals content-rich material
+    rather than filler phrases like "so what I'm saying is..."
+
+    Window size of 5 segments is a starting guess -- each segment is 2-4 seconds of speech,
+    so 5 segments covers roughly 10-20 seconds, which feels like a "concept chunk."
+    """
+    windows = []
+
+    # Slide the window across the segments
+    # We stop when there aren't enough segments left to fill a full window
+    for i in range(len(segments) - window_size + 1):
+        total_words = 0
+        unique_words = set()
+
+        # Gather all words across this window's segments
+        for j in range(i, i + window_size):
+            total_words += segments[j]['word_count']
+            unique_words = unique_words.union(segments[j]['unique_words'])
+
+        # Calculate density: unique words / total words
+        # Higher ratio = more diverse vocabulary = likely more content
+        if total_words > 0:
+            density = len(unique_words) / total_words
+        else:
+            density = 0
+
+        window = {
+            'start_idx': i,
+            'end_idx': i + window_size,
+            'timestamp': segments[i]['start_seconds'],
+            'density': density
+        }
+        windows.append(window)
+
+    return windows
+
+
+def detect_topic_boundaries(segments, windows, shift_threshold=0.3):
+    """
+    Compare vocabulary in consecutive windows to find topic shifts.
+    From Design 2.3 -- if 30% or more of the words are completely new, that's a boundary.
+
+    The idea is: when the speaker switches topics, they start using different words.
+    "Supply and demand" vs "photosynthesis and chlorophyll" -- totally different vocabularies.
+
+    We use set difference here -- currWords.difference(prevWords) gives only the NEW words.
+    This is the same set theory from our data structures unit.
+    """
+    boundaries = []
+
+    # Compare each window with the previous one
+    for i in range(1, len(windows)):
+        prev_window = windows[i - 1]
+        curr_window = windows[i]
+
+        # Collect unique words for each window
+        prev_words = set()
+        curr_words = set()
+
+        for j in range(prev_window['start_idx'], prev_window['end_idx']):
+            prev_words = prev_words.union(segments[j]['unique_words'])
+
+        for j in range(curr_window['start_idx'], curr_window['end_idx']):
+            curr_words = curr_words.union(segments[j]['unique_words'])
+
+        # How many words in the current window are NEW (not in previous window)?
+        new_words = curr_words.difference(prev_words)
+        if len(curr_words) > 0:
+            shift_score = len(new_words) / len(curr_words)
+        else:
+            shift_score = 0
+
+        # If more than 30% of the vocabulary is new, mark this as a topic boundary
+        if shift_score >= shift_threshold:
+            boundary = {
+                'timestamp': curr_window['timestamp'],
+                'shift_score': shift_score
+            }
+            boundaries.append(boundary)
+
+    return boundaries
+
+
+def extract_keywords(words, top_n=3):
+    """
+    Extract the most common keywords from a list of words.
+    From Design 2.3 -- simple frequency counting with stopword filtering.
+
+    Stopwords are common English words like "the", "a", "is" that don't tell you
+    what the content is about. We filter those out and count what's left.
+
+    This is used for the preparation window -- showing students what's coming up.
+    """
+    # Common English stopwords -- words that don't carry much meaning
+    stopwords = {
+        'the', 'a', 'an', 'is', 'it', 'in', 'on', 'at', 'to',
+        'and', 'or', 'of', 'for', 'so', 'but', 'this', 'that',
+        'with', 'you', 'we', 'they', 'are', 'was', 'be', 'have',
+        'do', 'its', 'can', 'will', 'just', 'not', 'what', 'how'
+    }
+
+    frequency = {}
+    for word in words:
+        # Skip stopwords and very short words (single letters, etc.)
+        if word not in stopwords and len(word) > 2:
+            if word in frequency:
+                frequency[word] += 1
+            else:
+                frequency[word] = 1
+
+    # Sort by frequency descending, take top N
+    sorted_words = sorted(frequency.items(), key=lambda x: x[1], reverse=True)
+    keywords = [word for word, count in sorted_words[:top_n]]
+
+    return keywords
+
+
+def rank_checkpoint_suggestions(windows, boundaries, segments, min_spacing=60, max_suggestions=8):
+    """
+    Combine density scores and topic boundaries to rank checkpoint candidates.
+    From Design 2.3 -- weighted scoring with greedy spacing selection.
+
+    The greedy part means: pick the highest-scored candidate, then skip anything
+    within 60 seconds of it, then pick the next best, and so on. This prevents
+    all the suggestions clustering in one dense section of the video.
+
+    The minimum spacing of 60 seconds means roughly one suggestion per minute,
+    which feels about right for typical educational videos.
+    """
+    candidates = []
+
+    # Score each window position
+    for window in windows:
+        score = window['density']
+
+        # Bonus points if this window is near a topic boundary
+        # Being near a boundary means the content is shifting here
+        for boundary in boundaries:
+            if abs(window['timestamp'] - boundary['timestamp']) <= 10:
+                score = score + boundary['shift_score'] * 0.5
+
+        # Extract keywords from this window for display in the UI
+        window_words = []
+        for j in range(window['start_idx'], window['end_idx']):
+            window_words.extend(list(segments[j]['unique_words']))
+        keywords = extract_keywords(window_words, top_n=3)
+
+        candidate = {
+            'timestamp': window['timestamp'],
+            'confidence': score,
+            'keywords': keywords
+        }
+        candidates.append(candidate)
+
+    # Sort by confidence, highest first
+    candidates.sort(key=lambda x: x['confidence'], reverse=True)
+
+    # Greedy selection: pick the best, skip anything too close to it
+    suggestions = []
+    for candidate in candidates:
+        too_close = False
+        for selected in suggestions:
+            if abs(candidate['timestamp'] - selected['timestamp']) < min_spacing:
+                too_close = True
+                break
+
+        if not too_close:
+            suggestions.append(candidate)
+
+        # Stop when we have enough suggestions
+        if len(suggestions) >= max_suggestions:
+            break
+
+    # Re-sort chronologically for display (makes more sense in the UI)
+    suggestions.sort(key=lambda x: x['timestamp'])
+
+    return suggestions
+
+
+def get_transcript_hint(transcript_segments, checkpoint_timestamp, context_window=15):
+    """
+    Extract the transcript text around a checkpoint timestamp for hint fallback.
+    From Design 2.3 -- this pulls ±15 seconds of what the video said.
+
+    This is used as an optional hint -- "Here's what the video said around this point."
+    Sometimes re-reading the speaker's exact words helps it click.
+
+    If the transcript isn't available, this returns None and we skip this hint step.
+    """
+    relevant_text = []
+
+    for segment in transcript_segments:
+        if abs(segment['start_seconds'] - checkpoint_timestamp) <= context_window:
+            relevant_text.append(segment['text'])
+
+    if len(relevant_text) == 0:
+        return None
+
+    # Join segments into a readable paragraph
+    hint = ' '.join(relevant_text)
+    return hint
 
 
 @app.route('/api/complete-session', methods=['POST'])
@@ -919,7 +1213,8 @@ def get_progress_data():
                 'best_percentage': 0,
                 'latest_score': 0,
                 'latest_total': 0,
-                'latest_percentage': 0
+                'latest_percentage': 0,
+                'previous_percentage': 0
             }
 
         # Increment the attempts counter
@@ -929,6 +1224,10 @@ def get_progress_data():
         percentage = round((session['score'] / session['total_questions']) * 100)
 
         # First one we see is the latest (because query is ordered by start_time DESC)
+        # Second one we see is the previous (for trajectory display)
+        if video_progress[video_id]['attempts'] == 2:
+            video_progress[video_id]['previous_percentage'] = percentage
+
         if video_progress[video_id]['attempts'] == 1:
             video_progress[video_id]['latest_score'] = session['score']
             video_progress[video_id]['latest_total'] = session['total_questions']
