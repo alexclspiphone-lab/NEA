@@ -1,14 +1,8 @@
 ## 3.8 Testing and Polish
 
-### What I Built
+This final stage wasn't about adding new features -- it was about going back through everything, running the full test plan from 2.6, and fixing the bugs I found. I also tested the full session flow in both Chrome and Firefox to cover SC12.
 
-This final stage wasn't about adding new features -- it was about going back through everything, running the full test plan from 2.6, fixing the bugs I found, and making sure the app works properly in both Chrome and Firefox.
-
-### How It Connects to the Design
-
-This covers Stage 8 of the iterative testing order in 2.6, plus the cross-browser tests T25 and T26 that verify SC12 (Chrome and Firefox compatibility).
-
-### Key Issues Found and Fixed
+### Bugs Found and Fixed
 
 **Bug 1: Database connection leaks**
 
@@ -31,7 +25,7 @@ I went through every route and made sure every code path -- including error path
 
 **Bug 2: Database initialisation with `flask run`**
 
-As I mentioned in Stage 1, my original `init_db()` call was only inside `if __name__ == '__main__'`, which doesn't execute when using `flask run`. The fix was the `@app.before_request` hook with a flag:
+As I mentioned in 3.1, my original `init_db()` call was only inside `if __name__ == '__main__'`, which doesn't execute when using `flask run`. The fix was the `@app.before_request` hook with a flag:
 
 ```python
 _db_initialised = False
@@ -48,7 +42,7 @@ The `_db_initialised` flag makes sure it only runs once, not on every single req
 
 **Bug 3: Overlay not dismissing on fast double-click of Continue**
 
-This one only showed up during the full end-to-end test. If I clicked the Continue button very quickly twice in a row (before the overlay had fully hidden), the `nextCheckpointIndex` would increment twice, skipping a checkpoint entirely. The second click would fire the event handler again because the overlay was still technically visible for a split second. I fixed this by adding a guard at the top of the Continue handler that checks whether the overlay is already being hidden:
+This one only showed up during the full end-to-end test. If I clicked the Continue button very quickly twice in a row (before the overlay had fully hidden), the `nextCheckpointIndex` would increment twice, skipping a checkpoint entirely. The second click would fire the event handler again because the overlay was still technically visible for a split second. I fixed this by adding a guard:
 
 ```javascript
 document.getElementById('continue-btn').addEventListener('click', function() {
@@ -71,13 +65,9 @@ I ran through the full session flow in both Chrome and Firefox:
 4. Checked the summary page
 5. Checked the progress page
 
-Both browsers rendered everything correctly. The YouTube IFrame API worked in both. The AJAX calls for answer submission and session completion went through without issues. I didn't find any layout differences that affected usability. The only visual difference I noticed was that Firefox renders form inputs with a slightly different border style -- thinner and more grey compared to Chrome's default. It didn't affect functionality at all, just looked marginally different.
+Both browsers rendered everything correctly. The YouTube IFrame API worked in both. The AJAX calls for answer submission and session completion went through without issues. The only visual difference I noticed was that Firefox renders form inputs with a slightly different border style -- thinner and more grey compared to Chrome's default. It didn't affect functionality at all.
 
-### CSS and General Polish
-
-I kept the styling minimal and functional. The `style.css` file handles the basic layout -- form styling, video cards on the home page, error message formatting, and the progress page colour indicators. I didn't spend a lot of time on making it look polished because the focus of this project is the checkpoint system and the learning mechanics, not the visual design.
-
-The summary page has its own inline `<style>` block for the answer cards -- green borders for correct, red for incorrect, and a blue left-border on the feedback text. I probably should have put these in the main CSS file for consistency, but since these styles are only used on the summary page, moving them would add complexity without much benefit for the MVP. It's something I'd tidy up in a future sprint if I had time.
+I kept the CSS minimal and functional for the MVP -- form styling, video cards, error messages, and progress indicators. The visual design wasn't the focus for Sprint 1.
 
 [Screenshot: The app running in Chrome showing the home page with two videos added]
 
@@ -85,9 +75,12 @@ The summary page has its own inline `<style>` block for the answer cards -- gree
 
 ### Testing
 
-- **T25** (Chrome full session): All pages rendered, checkpoints triggered, AJAX worked, summary and progress correct. Pass.
-- **T26** (Firefox full session): Identical behaviour to Chrome. Pass.
+- **T25** (Chrome full session): Added a video, created 2 questions, completed a session, checked summary and progress. All pages rendered, checkpoints triggered at the right times, AJAX worked, summary showed the correct score breakdown, progress showed the video with the right stats. No JavaScript errors in the console. Pass.
+- **T26** (Firefox full session): Repeated the exact same steps. Identical behaviour to Chrome -- same checkpoints, same feedback, same summary. The form inputs looked slightly different but everything functioned the same. Pass.
+- **T28** (SQL injection): On the home page, typed `'; DROP TABLE videos; --` into the URL field. The regex didn't match any YouTube pattern, so it showed "Invalid YouTube URL". Database completely unaffected -- I checked with DB Browser and all tables and data were still there. The parameterised queries would have stopped it anyway, but the regex validation caught it before it even got that far. Pass.
 
-### Stage Reflection
+### Sprint 1 Reflection
 
 At this point, all eight features from the Analysis are implemented and the full session loop works end to end. The MVP is complete -- a student can add a YouTube video, create checkpoint questions, watch the video with forced engagement moments, get immediate feedback, see their session summary, and track progress over time. The system addresses the passive consumption problem I identified in the Analysis by making it impossible to just watch without engaging.
+
+The biggest technical challenges were the checkpoint synchronisation algorithm (getting the `>=` timing right and moving the index increment to the Continue handler) and the normalisation function (handling edge cases without over-engineering it). The biggest structural challenge was database connection management -- making sure every code path closes its connection, which isn't something you think about until you've leaked a few.

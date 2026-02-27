@@ -1,0 +1,50 @@
+Sprint 4 End-to-End Test Results
+Run: 2026-02-23 13:30:14
+Video: https://www.youtube.com/watch?v=sQK3Yr4Sc_k
+============================================================
+
+[FAIL] Home page renders — status=200
+[FAIL] Video not found in database
+[PASS] Transcript fetched — 197 segments in 1074ms
+[PASS] Normalization complete — 197 segments in 0.52ms
+[PASS] Segment structure correct — keys: ['text', 'start_seconds', 'duration', 'word_count', 'unique_words']
+[PASS] Density windows calculated — 193 windows in 1.34ms
+[PASS] Meaningful density variation detected — range=0.3149
+[PASS] Boundary detection complete — 3 boundaries in 2.24ms
+[PASS] Suggestions generated — 8 suggestions in 2.93ms
+[PASS] Suggestion 1 — 0:00 — confidence: 33% — keywords: ['scientific', 'photosynthesis!', 'dead']
+[PASS] Suggestion 2 — 1:04 — confidence: 54% — keywords: ['watch', 'keep', 'video']
+[PASS] Suggestion 3 — 3:27 — confidence: 30% — keywords: ['chlorophyll', 'entire', 'talking']
+[PASS] Suggestion 4 — 4:33 — confidence: 71% — keywords: ['electron', 'chlorophyll', 'living.']
+[PASS] Suggestion 5 — 5:52 — confidence: 54% — keywords: ['"ew!', 'gross!"', 'chemicals']
+[PASS] Suggestion 6 — 7:25 — confidence: 30% — keywords: ['another', 'energy', 'ride']
+[PASS] Suggestion 7 — 9:13 — confidence: 76% — keywords: ['rubisco.', 'bisphosphate', 'fixed']
+[PASS] Suggestion 8 — 11:33 — confidence: 100% — keywords: ['reduction.', 'group', 'here,']
+[PASS] Spacing check 1->2 — 64s >= 60s minimum
+[PASS] Spacing check 2->3 — 143s >= 60s minimum
+[PASS] Spacing check 3->4 — 66s >= 60s minimum
+[PASS] Spacing check 4->5 — 79s >= 60s minimum
+[PASS] Spacing check 5->6 — 93s >= 60s minimum
+[PASS] Spacing check 6->7 — 108s >= 60s minimum
+[PASS] Spacing check 7->8 — 140s >= 60s minimum
+[PASS] Confidence normalization — range 30% - 100%
+[PASS] binary_search(0s) — → index 0 (Before all checkpoints)
+[PASS] binary_search(29s) — → index 0 (Just before first checkpoint)
+[PASS] binary_search(30s) — → index 1 (Exactly at first checkpoint)
+[PASS] binary_search(31s) — → index 1 (Just after first checkpoint)
+[PASS] binary_search(59s) — → index 1 (Just before second checkpoint)
+[PASS] binary_search(119s) — → index 2 (Just before third checkpoint)
+[PASS] binary_search(240s) — → index -1 (Exactly at last checkpoint)
+[PASS] binary_search(300s) — → index -1 (After all checkpoints)
+[PASS] binary_search(150s) — → index 3 (Between third and fourth)
+[PASS] No stopwords in keywords
+[PASS] Meaningful biology terms in keywords
+[PASS] Transcript hint extracted — 601 chars for timestamp=373s
+[PASS] Hint at video start — 324 chars
+[PASS] No hint for invalid timestamp (correct)
+[PASS] Returns None for invalid video ID
+[PASS] Progress page renders — 9ms
+[PASS] Full pipeline completed — 6.05ms total
+[PASS] Pipeline under 100ms threshold
+
+Total: 43 | Pass: 41 | Fail: 2 | Rate: 95.3%

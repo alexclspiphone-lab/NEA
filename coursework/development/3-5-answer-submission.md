@@ -1,14 +1,6 @@
-## 3.5 Answer Submission and Feedback
+## 3.5 Answer Submission and Evaluation
 
-### What I Built
-
-This stage adds the `/api/submit-answer` endpoint that receives the student's answer via AJAX, evaluates it against the correct answer in the database, saves the result, and sends back feedback. It handles both MCQ (exact match) and short-answer (normalised comparison) question types.
-
-### How It Connects to the Design
-
-The evaluation logic follows the `evaluateAnswer` and `normaliseAnswer` pseudocode from Design 2.3. The answer is checked server-side rather than in the browser, as I decided in 2.1 -- if the correct answer was in the JavaScript, students could just open the console and find it. The AJAX pattern means the page doesn't reload, so the YouTube player keeps its state.
-
-### Key Implementation
+This stage adds the `/api/submit-answer` endpoint that receives the student's answer via AJAX, evaluates it against the correct answer in the database, saves the result, and sends back feedback. The answer is checked server-side rather than in the browser, as I decided in 2.1 -- if the correct answer was in the JavaScript, students could just open the console and find it.
 
 The answer evaluation has two paths. MCQ is straightforward -- the student clicked a radio button, so their answer either matches the stored correct answer or it doesn't. Short-answer is where the normalisation matters.
 
@@ -45,7 +37,13 @@ def normalise_answer(text):
     return text
 ```
 
-The translation was pretty direct. Python's `text[-1]` is the same as `text[LEN(text) - 1]` from the pseudocode, and `text[:-1]` removes the last character. The while loop handles cases like `"monopoly.."` where there are multiple trailing punctuation characters -- it keeps stripping until there aren't any left. This is basically the string manipulation stuff we covered in class -- lowercasing, stripping, and slicing strings to catch common variations like "Photosynthesis" vs "photosynthesis.", " monopoly " vs "monopoly".
+The translation was pretty direct. Python's `text[-1]` is the same as `text[LEN(text) - 1]` from the pseudocode, and `text[:-1]` removes the last character. This is the string manipulation stuff we covered in class -- lowercasing, stripping, and slicing strings to catch common variations.
+
+Say a student types `"  Monopoly.. "` -- with leading spaces and trailing dots. Here's what the normalisation does step by step:
+
+`text.lower()` gives `"  monopoly.. "`. Then `text.strip()` removes the spaces: `"monopoly.."`. Now the while loop kicks in: `text[-1]` is `"."`, which is in the punctuation string `".!?,"`, so it chops off the last character with `text[:-1]` to get `"monopoly."`. Loop again: `text[-1]` is still `"."`, so it chops again: `"monopoly"`. Loop again: `text[-1]` is `"y"`, which isn't punctuation, so the loop stops.
+
+The result is `"monopoly"`, which matches the stored correct answer regardless of how the student capitalised it or what punctuation they added. The whole function runs in O(n) where n is the answer length -- one pass for lowercase, one for strip, and a couple of iterations of the while loop for trailing punctuation. For typical short answers under 50 characters, it's instant.
 
 The main route function ties it all together:
 
@@ -61,7 +59,7 @@ def api_submit_answer():
     # (this is why the correct answer isn't in the browser)
     question = cursor.fetchone()
     correct_answer = question['correct_answer']
-    question_type = question['question_type']  # extracted from the database result
+    question_type = question['question_type']
 
     if question_type == 'mcq':
         is_correct = (student_answer == correct_answer)
@@ -78,9 +76,9 @@ def api_submit_answer():
     ''', (session_id, question_id, student_answer, 1 if is_correct else 0))
 ```
 
-The `?` placeholders prevent SQL injection -- Mr. Chen was very particular about this. The answer gets saved immediately to the database, as I decided in 2.1, so partial progress isn't lost if the browser closes.
+The `?` placeholders prevent SQL injection -- Mr Chen was very particular about this. The answer gets saved immediately to the database, as I decided in 2.1, so partial progress isn't lost if the browser closes.
 
-The response includes different fields depending on whether the answer was correct or wrong. For wrong answers, it sends back the feedback text and the correct answer so the student can learn from their mistake:
+The response includes different fields depending on whether the answer was correct or wrong:
 
 ```python
 if is_correct:
@@ -90,21 +88,30 @@ else:
     response['correct_answer'] = correct_answer
 ```
 
-On the JavaScript side, the submit button handler sends the AJAX request and updates the modal based on the response -- green for correct, red with the feedback text for wrong answers.
+On the JavaScript side, the submit button sends the answer via AJAX and updates the modal based on the response -- green for correct, feedback text for wrong.
+
+The normalisation won't catch everything -- "the process of photosynthesis" won't match "photosynthesis" because I'm only handling case, whitespace, and trailing punctuation, not synonyms or extra words. As I noted in 2.3, that's a conscious limitation -- question creators need to write prompts that expect specific, concise answers.
 
 [Screenshot: The feedback pop-up after a wrong answer, showing "Not quite.", the student's answer, the correct answer, and the constructive feedback text]
 
-### Iteration / Debugging
+### Iteration
 
 I initially had a subtle bug where I was normalising the MCQ answer as well as the short-answer one. This caused problems because MCQ options sometimes have capital letters that matter for display -- if someone selects "Perfect competition" and I normalise it to "perfect competition", the exact match against the stored "Perfect competition" would fail. I added the `if question_type == 'mcq'` check to skip normalisation for MCQs.
 
-I also tested the normalisation with several edge cases by hand: "MONOPOLY" matched "monopoly", "monopoly." matched "monopoly", and " monopoly " matched "monopoly". But "the monopoly" did NOT match "monopoly", which is correct -- the normalisation only handles case, whitespace, and trailing punctuation, not extra words. As I noted in 2.3, question creators need to write prompts that expect specific, concise answers.
+I also tested the normalisation with several edge cases by hand:
+
+- `"MONOPOLY"` matched `"monopoly"` -- case handling works
+- `"monopoly."` matched `"monopoly"` -- trailing punctuation stripped
+- `" monopoly "` matched `"monopoly"` -- whitespace stripped
+- `"monopoly!!"` matched `"monopoly"` -- multiple trailing punctuation stripped
+- `"the monopoly"` did NOT match `"monopoly"` -- correct, because normalisation only handles the stuff I described, not extra words
 
 ### Testing
 
-- **T05**: Typed the correct answer for Q1 -- "Correct!" appeared immediately, no page reload. Pass.
-- **T06**: Selected the wrong MCQ option -- "Not quite." appeared immediately. Pass.
-- **T07**: Typed "oligopoly" for Q2 (correct answer: "monopoly") -- showed the feedback text and correct answer. Pass.
-- **T08**: Selected "Oligopoly" for Q3 MCQ (correct: "Perfect competition") -- showed feedback and correct option. Pass.
+- **T05**: Question was "What is the term for a market with only one seller?", correct answer stored as "monopoly". Typed `"monopoly"` exactly. Got "Correct!" immediately, no page reload. Checked the `answers` table -- `is_correct` was 1. Pass.
+- **T06**: MCQ question "Which market structure has the most elastic demand curve?", correct answer "Perfect competition". Selected "Monopoly" from the radio buttons. Got "Not quite." immediately with the feedback text. Pass.
+- **T07**: Same question as T05. Typed `"oligopoly"` (wrong answer). The feedback pop-up showed my answer, the correct answer "monopoly", and the constructive feedback text from the database. Checked the `answers` table -- `is_correct` was 0 and `student_answer` was "oligopoly". Pass.
+- **T08**: MCQ question, selected "Oligopoly" (wrong). Showed feedback identifying "Perfect competition" as the correct option. Pass.
+- **Normalisation edge cases**: Typed `"Monopoly"` (capital M) for the short-answer question -- matched correctly. Typed `" monopoly. "` (spaces and trailing dot) -- matched correctly. These aren't separate test IDs from 2.6 but I wanted to confirm the normalisation was working before moving on.
 
-All four answer submission tests passed. The feedback loop was working -- correct answers get a quick confirmation, wrong answers get constructive feedback. Next was tying everything together when the session finishes.
+All four answer submission tests passed. Next was tying everything together when the session finishes.
